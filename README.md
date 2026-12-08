@@ -9,6 +9,47 @@ kept unchanged so existing commands still work) and the AI fighting
 bot inside it is named **Dock** (D O K). This is v2 — it replaces the
 old 1.21.1-only PvP kit v1.
 
+## v2.0.1 — what changed
+
+**Fixed — `/dock spawn` did nothing (v2.0.0 bug).** Dock never
+appeared because the fake connection had no Netty channel, and
+vanilla's join code (`PlayerManager.onPlayerConnect` on 1.21.x,
+`PlayerList.placeNewPlayer` on 26.x) ends with a
+`channel.writeAndFlush(...)` — null channel, `NullPointerException`,
+join aborted before Dock was added to the player list. Fixed in
+`FakeConnection` (own code, no mixin): the inbound-protocol switch
+is now done without touching the channel. Herobot solves the same
+problem by giving its fake connection a real `EmbeddedChannel`.
+
+**Fixed — the real player must never act automatically.** The AI
+now has a hard guard in `DockBot.onServerTick`: it only ever ticks
+the exact bot object created in `spawn()` (no player lookup by UUID
+at all), and only if that bot's UUID is still in the bot list, his
+name is "Dock", and his network handler is the one registered at
+spawn and points back at him. Any failure drops the entry and logs a
+warning — the entity is never acted on. **100% of the automation
+belongs to Dock (pearl, wind charge, eat, shield, strafe); 0% to
+the player.** Every item Dock consumes is also logged
+(`[Dock] Dock used minecraft:ender_pearl`, …), so the game log
+proves who used what. An audit of the whole mod found no other
+code path that can make the player use an item: `/pvpkit`,
+`/pvpkit save/custom/default`, `/dock shop` and the arena code only
+hand out or place things — they never trigger item use.
+
+**Also in v2.0.1:** Dock now teleports to his spawn spot (proper
+teleport, like Herobot) instead of just moving his position, so
+other players see him where he is; keepalive answering was added
+for 26.x (1.21.x already had it), so Dock no longer risks a
+`disconnect.timeout` after ~15–30 seconds; and Dock jumps walls in
+his way instead of pushing into them (simple pathing help, own
+code, inspired by PVP Bot's BotNavigation). Not adopted from the
+references: factions, crystal PvP, anchor PvP, elytra flight,
+action packs — out of scope for a pro-fighter bot.
+
+**Still not tested in-game** — see "NOT yet tested / honest notes"
+below. Please test `/dock spawn` in a singleplayer world first and
+check the log for `[Dock] Spawned` and `[Dock] Dock used ...` lines.
+
 ## Commands — the full list
 
 | Command | What it does |
@@ -163,9 +204,9 @@ version). Pick the JAR that matches your game version:
 
 | Minecraft | Java | Fabric Loader | Fabric API (latest release) | PvP BOT jar |
 |---|---|---|---|---|
-| 1.21.1 | 21 | 0.20.1 | 0.116.19+1.21.1 | `pvpkit-2.0.0-1.21.1.jar` |
-| 1.21.11 | 21 | 0.20.1 | 0.141.7+1.21.11 | `pvpkit-2.0.0-1.21.11.jar` |
-| 26.1.2 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.0-26.1.2.jar` |
+| 1.21.1 | 21 | 0.20.1 | 0.116.19+1.21.1 | `pvpkit-2.0.1-1.21.1.jar` |
+| 1.21.11 | 21 | 0.20.1 | 0.141.7+1.21.11 | `pvpkit-2.0.1-1.21.11.jar` |
+| 26.1.2 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.2.jar` |
 
 Full install steps and the 4 common Fabric errors are in
 **[FABRIC-SETUP.md](FABRIC-SETUP.md)** — read it before installing.
@@ -205,10 +246,10 @@ the fix for every common Fabric error.
 
 1. Install Fabric Loader **0.20.1** for your Minecraft version (see
    the table above) with the right Java (21 for 1.21.x, 25 for 26.x).
-2. Put `pvpkit-2.0.0-<your version>.jar` **and** the matching Fabric
+2. Put `pvpkit-2.0.1-<your version>.jar` **and** the matching Fabric
    API into the `mods` folder.
 3. Launch (singleplayer or a Fabric server). The log should say:
-   `[PvP BOT] loaded v2.0.0 — /dockkit, /pvpkit, /dock spawn [1-5] | /dock remove | /dock arena | /dock shop | /dock help`
+   `[PvP BOT] loaded v2.0.1 — /dockkit, /pvpkit, /dock spawn [1-5] | /dock remove | /dock arena | /dock shop | /dock help`
 4. In game: `/pvpkit`, then `/dock arena`, `/dock spawn 3`, and fight.
 
 ## Build
