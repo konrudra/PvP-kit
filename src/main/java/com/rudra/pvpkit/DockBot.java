@@ -12,12 +12,14 @@ import java.util.UUID;
 import com.mojang.authlib.GameProfile;
 import com.mojang.authlib.properties.Property;
 
+import net.minecraft.block.RespawnAnchorBlock;
 import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
 import net.minecraft.entity.MovementType;
 import net.minecraft.entity.attribute.EntityAttributes;
+import net.minecraft.entity.decoration.EndCrystalEntity;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.passive.VillagerEntity;
@@ -35,11 +37,16 @@ import net.minecraft.server.network.ServerPlayNetworkHandler;
 import net.minecraft.server.network.ServerPlayerEntity;
 import net.minecraft.server.world.ServerWorld;
 import net.minecraft.text.Text;
+import net.minecraft.util.ActionResult;
 import net.minecraft.util.Formatting;
 import net.minecraft.util.Hand;
 import net.minecraft.util.Identifier;
+import net.minecraft.util.hit.BlockHitResult;
 import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.Box;
+import net.minecraft.util.math.Direction;
 import net.minecraft.util.math.Vec3d;
+import net.minecraft.world.World;
 import net.minecraft.village.VillagerData;
 import net.minecraft.village.VillagerProfession;
 import net.minecraft.village.VillagerType;
@@ -128,6 +135,8 @@ public final class DockBot {
 		int lastBowShotTick = -1000;
 		int crossbowChargeStartTick = -1;
 		boolean smashing = false;
+		/** Tick the current mace smash started (timeout guard, see below). */
+		int smashStartTick = -1;
 		/** Real-eat state: golden apple / beef being eaten right now. */
 		boolean eating = false;
 		int eatStartTick = -1;
@@ -138,11 +147,27 @@ public final class DockBot {
 		/** Revenge: last player who hit this bot + when (30 s memory). */
 		UUID lastAttackerUuid = null;
 		int lastAttackerTick = -100000;
+		/** Last tick the target's attack cooldown was seen dropping (he swung). */
+		int lastTargetSwingTick = -100000;
+		/** Target's attack cooldown progress last tick (to spot a swing). */
+		float lastTargetCd = 1.0f;
 		/** Stuck detection anchor. */
 		Vec3d lastPos;
 		int lastPosTick = 0;
 		int cobwebTicks = 0;
 		double lastTargetDist = Double.MAX_VALUE;
+		/** PvP mode the bot was last equipped for (null = not yet). */
+		DockPvpMode.Mode modeApplied = null;
+		/** Crystal PvP: 0 idle, 1 obsidian placed, 2 crystal placed. */
+		int crystalStep = 0;
+		BlockPos crystalObsidianPos = null;
+		long lastCrystalMs = 0;
+		int crystalFails = 0;
+		/** Anchor PvP: 0 idle, 1 anchor placed, 2 charged. */
+		int anchorStep = 0;
+		BlockPos anchorPos = null;
+		long lastAnchorMs = 0;
+		int anchorFails = 0;
 		/** Idle wander destination + when it was picked. */
 		Vec3d wanderTarget = null;
 		int wanderPickTick = -100000;
@@ -177,6 +202,27 @@ public final class DockBot {
 	/** Current bot movement speed (default {@link KitSpec#BOT_MOVEMENT_SPEED}). */
 	public static double botSpeed() {
 		return botSpeed;
+	}
+
+	/** Current PvP mode for all bots (set by {@code /dock mode}). */
+	private static DockPvpMode.Mode CURRENT_MODE = DockPvpMode.DEFAULT;
+
+	/** Current PvP mode. */
+	public static DockPvpMode.Mode mode() {
+		return CURRENT_MODE;
+	}
+
+	/**
+	 * Switch the PvP mode for all bots. New spawns get the mode's kit
+	 * at spawn; living bots re-equip for the new mode on their next
+	 * tick (see {@link #tickBot}).
+	 */
+	public static void setMode(DockPvpMode.Mode mode) {
+		CURRENT_MODE = mode;
+		for (BotState state : BOTS.values()) {
+			state.modeApplied = null;
+		}
+		DockMod.LOGGER.info("[Dok] PvP mode set to {}", DockPvpMode.displayName(mode));
 	}
 
 	/** Set the bot speed (validated by {@link DockBrain#isValidSpeed}). */
@@ -299,17 +345,21 @@ public final class DockBot {
 		// BotPlayer.createFake.
 		bot.teleport(bot.getServerWorld(), at.x, at.y, at.z, Set.of(), yaw, 0.0f);
 
-		// Stats: 40 hearts, faster, harder hits.
+		// Stats: 10 hearts (normal player health), faster, harder hits.
 		bot.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).setBaseValue(KitSpec.BOT_MAX_HEALTH);
 		bot.setHealth(KitSpec.BOT_MAX_HEALTH);
 		bot.getAttributeInstance(EntityAttributes.GENERIC_MOVEMENT_SPEED).setBaseValue(botSpeed);
 		bot.getAttributeInstance(EntityAttributes.GENERIC_ATTACK_DAMAGE)
 				.setBaseValue(KitSpec.BOT_ATTACK_DAMAGE);
 
-		// Same enchanted netherite kit as the player.
+		// Same enchanted netherite kit as the player, plus the current
+		// PvP mode's extras (obsidian/crystals, anchors/glowstone).
 		equipKit(bot, world);
+		equipModeExtras(bot, CURRENT_MODE);
 
-		BOTS.put(bot.getUuid(), new BotState(bot, bot.networkHandler, name, isMain));
+		BotState state = new BotState(bot, bot.networkHandler, name, isMain);
+		state.modeApplied = CURRENT_MODE;
+		BOTS.put(bot.getUuid(), state);
 		if (isMain) {
 			shineDok(server, bot);
 		}
@@ -375,6 +425,36 @@ public final class DockBot {
 		bot.getInventory().selectedSlot = SLOT_SWORD;
 	}
 
+	/** Hand the bot the current PvP mode's extra kit (obsidian/crystals, anchors/glowstone). */
+	private static void equipModeExtras(ServerPlayerEntity bot, DockPvpMode.Mode mode) {
+		for (KitSpec.Entry entry : KitSpec.MODE_KIT_EXTRAS.getOrDefault(mode, List.of())) {
+			Item item = Registries.ITEM.get(Identifier.of(entry.itemId()));
+			if (item != Items.AIR) {
+				bot.getInventory().offerOrDrop(new ItemStack(item, entry.count()));
+			}
+		}
+	}
+
+	/**
+	 * Move one item from the bot's inventory into his off hand, and
+	 * put the old off-hand stack back into the inventory slot it came
+	 * from. A real move — nothing is ever duplicated or destroyed.
+	 * (The old code copied the shield every tick it was missing, and
+	 * the totem swap destroyed whatever the totem displaced.)
+	 */
+	private static void swapToOffhand(ServerPlayerEntity bot, Item item) {
+		int slot = findSlot(bot, item);
+		if (slot < 0) {
+			return;
+		}
+		ItemStack moving = bot.getInventory().removeStack(slot, 1);
+		ItemStack oldOffhand = bot.getOffHandStack();
+		bot.equipStack(EquipmentSlot.OFFHAND, moving);
+		if (!oldOffhand.isEmpty()) {
+			bot.getInventory().setStack(slot, oldOffhand);
+		}
+	}
+
 	// ---- Remove / count / list ----------------------------------------------------
 
 	/** Remove every living Dok bot. Returns how many were removed. */
@@ -410,6 +490,11 @@ public final class DockBot {
 			}
 		}
 		return n;
+	}
+
+	/** True when this UUID is one of our tracked bots (a real player is never a bot). */
+	public static boolean isBot(UUID uuid) {
+		return BOTS.containsKey(uuid);
 	}
 
 	/** One line per living bot: name, main flag, position. */
@@ -751,6 +836,22 @@ public final class DockBot {
 				it.remove();
 				continue;
 			}
+			// FIX (circling bug, root cause #1 — proven by bytecode):
+			// a fake player's PlayerEntity.tick() NEVER runs on its
+			// own, because the server only ticks playerTick() via the
+			// network handler, and Dok's FakeConnection has no channel
+			// (ServerNetworkIo skips channel-less connections). Without
+			// it, lastAttackedTicks stays 0 forever, so the attack
+			// cooldown sits at ~0.04 and attack() never fires; item
+			// use timers freeze (the bow never fires, the crossbow
+			// never charges); velocity is never integrated (every jump
+			// is a no-op); hunger never drains. Calling playerTick()
+			// once per tick per bot restores all of it. Do NOT call
+			// networkHandler.tick() instead — it does position sync
+			// plus a floating-kick check a fake player would trip.
+			// playerTick() may send a health/food update packet when
+			// those change; FakeConnection drops it, so it is harmless.
+			bot.playerTick();
 			tickBot(bot, state, server, now);
 		}
 	}
@@ -832,14 +933,38 @@ public final class DockBot {
 		boolean targetAbove = target.getY() > bot.getY() + 1.5;
 		boolean maceThreat = DockBrain.shouldBlockMace(targetHoldingMace, targetFalling, targetAbove);
 
-		// Off hand: totem when nearly dead, shield otherwise.
-		if (DockBrain.shouldHoldTotem(bot.getHealth(), bot.getMaxHealth())) {
-			if (!bot.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING) && findStack(bot, Items.TOTEM_OF_UNDYING) != null) {
-				consume(bot, state, Items.TOTEM_OF_UNDYING);
-				bot.equipStack(EquipmentSlot.OFFHAND, new ItemStack(Items.TOTEM_OF_UNDYING));
+		// Spot the target's swings: his attack cooldown drops sharply
+		// right after he swings. A swing in the last ~2 seconds means
+		// another one is coming — that's when the shield goes up
+		// (timed blocking, not just "he is close").
+		float targetCd = target.getAttackCooldownProgress(0.5f);
+		if (targetCd < state.lastTargetCd - 0.2f) {
+			state.lastTargetSwingTick = bot.age;
+		}
+		state.lastTargetCd = targetCd;
+		boolean targetAttackReady = bot.age - state.lastTargetSwingTick <= 40 && targetCd >= 0.6f;
+
+		// Mode re-equip: if /dock mode changed since this bot was
+		// equipped, hand him the new mode's extras now.
+		if (state.modeApplied != CURRENT_MODE) {
+			equipModeExtras(bot, CURRENT_MODE);
+			state.modeApplied = CURRENT_MODE;
+		}
+
+		// Off hand: totem when hurt, shield otherwise. The swap is a
+		// real move (see swapToOffhand) — nothing is duplicated or
+		// destroyed. The totem threshold is 40% HP now (8 HP at the
+		// normal 20 HP): a totem must be in the off hand BEFORE the
+		// killing blow lands. While eating Dok is vulnerable, so the
+		// totem stays ready then too.
+		boolean totemNow = DockBrain.shouldHoldTotem(bot.getHealth(), bot.getMaxHealth())
+				|| state.eating;
+		if (totemNow) {
+			if (!bot.getOffHandStack().isOf(Items.TOTEM_OF_UNDYING)) {
+				swapToOffhand(bot, Items.TOTEM_OF_UNDYING);
 			}
-		} else if (!bot.getOffHandStack().isOf(Items.SHIELD) && findStack(bot, Items.SHIELD) != null) {
-			bot.equipStack(EquipmentSlot.OFFHAND, findStack(bot, Items.SHIELD).copy());
+		} else if (!bot.getOffHandStack().isOf(Items.SHIELD)) {
+			swapToOffhand(bot, Items.SHIELD);
 		}
 
 		// REAL healing: retreat + really eat a golden apple (eat ticks,
@@ -908,11 +1033,12 @@ public final class DockBot {
 			DockMod.LOGGER.info("[Dok] {} pearled to his target", state.name);
 		}
 
-		// Weapon choice (scored by situation).
+		// Weapon choice for the current PvP mode.
 		boolean smashReady = now - state.lastSmashMs >= DockBrain.SMASH_COOLDOWN_MS;
 		boolean crossbowCharged = bot.getMainHandStack().isOf(Items.CROSSBOW)
 				&& net.minecraft.item.CrossbowItem.isCharged(bot.getMainHandStack());
-		DockBrain.Weapon weapon = DockBrain.chooseWeapon(dist, smashReady, targetBlocking, crossbowCharged);
+		DockBrain.Weapon weapon = DockBrain.chooseWeaponForMode(CURRENT_MODE, dist,
+				smashReady, targetBlocking, crossbowCharged);
 
 		if (state.eating) {
 			// Eating: retreat from the target, no attacking, no bow.
@@ -920,8 +1046,23 @@ public final class DockBot {
 			return;
 		}
 
+		// Crystal / anchor PvP: a state machine that places, then
+		// detonates from a safe distance. While it runs, normal melee
+		// pauses (the bot is positioning for the blast) — the state
+		// machine moves the bot itself. Crystal and anchor only ever
+		// run OUTSIDE the protected arena: a blast would crater the
+		// arena floor, so inside the arena these return false and the
+		// bot fights melee instead.
+		if (tickCrystal(bot, state, target, dist, now)
+				|| tickAnchor(bot, state, target, dist, now)) {
+			return;
+		}
+
 		if (weapon == DockBrain.Weapon.BOW) {
-			selectSlot(bot, SLOT_BOW);
+			// Select by ITEM, not by fixed hotbar slot: selectItem
+			// (potions, food) swaps items around, so a fixed slot may
+			// no longer hold the bow. Item selection always finds it.
+			selectItem(bot, Items.BOW);
 			// Draw the bow, release at full draw.
 			if (state.bowDrawStartTick < 0) {
 				bot.setCurrentHand(Hand.MAIN_HAND);
@@ -933,7 +1074,7 @@ public final class DockBot {
 				state.bowDrawStartTick = -1;
 			}
 		} else if (weapon == DockBrain.Weapon.CROSSBOW) {
-			selectSlot(bot, SLOT_CROSSBOW);
+			selectItem(bot, Items.CROSSBOW);
 			if (crossbowCharged) {
 				// Charged: release to fire.
 				bot.stopUsingItem();
@@ -959,71 +1100,383 @@ public final class DockBot {
 			// Mace smash: jump on a wind charge, hit on the way down.
 			if (DockBrain.shouldSmash(dist, bot.isOnGround(), now, state.lastSmashMs)
 					&& consume(bot, state, Items.WIND_CHARGE)) {
-				selectSlot(bot, SLOT_MACE);
+				selectItem(bot, Items.MACE);
 				bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.9, bot.getVelocity().z));
 				state.smashing = true;
+				state.smashStartTick = bot.age;
 				state.lastSmashMs = now;
 			}
 			if (state.smashing) {
-				selectSlot(bot, SLOT_MACE);
-				if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && dist <= DockBrain.SMASH_HIT_RANGE) {
+				selectItem(bot, Items.MACE);
+				if (bot.age - state.smashStartTick > 25) {
+					// Belt-and-braces timeout: a wind-charge jump
+					// lasts ~22 ticks, so a smash still running after
+					// 25 ticks is stuck (velocity never integrated —
+					// see the playerTick fix above). Without this the
+					// bot would skip every other attack forever.
+					state.smashing = false;
+					DockMod.LOGGER.info("[Dok] {} smash timed out, clearing", state.name);
+				} else if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && dist <= DockBrain.SMASH_HIT_RANGE) {
 					attack(bot, state, target);
 					state.smashing = false;
 				} else if (bot.isOnGround() && bot.getVelocity().y <= 0.0) {
 					state.smashing = false;
 				}
-			} else if (weapon == DockBrain.Weapon.AXE) {
-				// Shield-break: axe vs a blocking target (40% commit
-				// chance — otherwise flank with the sword instead).
-				if (DockBrain.shouldShieldBreak(bot.getRandom().nextDouble())) {
-					selectSlot(bot, SLOT_AXE);
-					if (dist <= DockBrain.MELEE_RANGE) {
-						attack(bot, state, target);
-					}
-				} else {
-					selectSlot(bot, SLOT_SWORD);
-					if (dist <= DockBrain.MELEE_RANGE) {
-						attack(bot, state, target);
-					}
-				}
 			} else {
-				// Sword (or axe as a melee alternative): jump-crits.
-				selectSlot(bot, SLOT_SWORD);
-				if (state.critJumpTick < 0
+				// Melee, attack FIRST.
+				//
+				// FIX (circling bug): the old code let the crit-jump
+				// state machine own the attack — the bot only swung
+				// inside a 2-tick fall window, or after that window
+				// expired, and a missed window still burned the crit
+				// cooldown. Between those moments the bot just kept
+				// strafing around the player without ever swinging.
+				// Now the plain attack fires whenever the target is in
+				// range and the cooldown is ready, every tick; the
+				// jump-crit is only a bonus on top, never a
+				// replacement for the attack.
+				if (weapon == DockBrain.Weapon.AXE
+						&& DockBrain.shouldShieldBreak(bot.getRandom().nextDouble())) {
+					// Shield-break: axe vs a blocking target (40%
+					// commit chance — otherwise flank with the sword).
+					// Select by ITEM (see the bow branch): a fixed
+					// hotbar slot may no longer hold the weapon after
+					// a potion/food swap.
+					selectItem(bot, Items.NETHERITE_AXE);
+				} else if (weapon == DockBrain.Weapon.MACE) {
+					// Mace mode, smash on cooldown: follow up with
+					// the sword between smashes.
+					selectItem(bot, Items.NETHERITE_SWORD);
+				} else {
+					selectItem(bot, Items.NETHERITE_SWORD);
+				}
+				boolean swung = tryAttack(bot, state, target, dist);
+				// Jump-crit: a bonus, never a gate. Only jump when
+				// we did NOT swing this tick, so the jump never eats
+				// an attack — and only count the crit cooldown when
+				// a crit actually lands.
+				if (!swung && state.critJumpTick < 0
 						&& DockBrain.shouldJumpCrit(dist, bot.isOnGround(), now, state.lastCritMs)) {
 					bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
 					state.critJumpTick = bot.age;
-				} else if (state.critJumpTick >= 0
-						&& DockBrain.jumpCritWindowOpen(bot.age - state.critJumpTick,
-								bot.getVelocity().y < 0.0)
-						&& dist <= DockBrain.MELEE_RANGE) {
-					attack(bot, state, target);
-					state.lastCritMs = now;
-					state.critJumpTick = -1;
-				} else if (state.critJumpTick >= 0
-						&& bot.age - state.critJumpTick > DockBrain.JUMP_CRIT_WINDOW_TICKS) {
-					state.critJumpTick = -1;
-					if (dist <= DockBrain.MELEE_RANGE) {
-						attack(bot, state, target);
+				} else if (state.critJumpTick >= 0) {
+					if (DockBrain.jumpCritWindowOpen(bot.age - state.critJumpTick,
+							bot.getVelocity().y < 0.0)) {
+						if (tryAttack(bot, state, target, dist)) {
+							state.lastCritMs = now;
+						}
+						state.critJumpTick = -1;
+					} else if (bot.age - state.critJumpTick > DockBrain.JUMP_CRIT_WINDOW_TICKS) {
+						state.critJumpTick = -1;
 					}
-				} else if (dist <= DockBrain.MELEE_RANGE && state.critJumpTick < 0) {
-					attack(bot, state, target);
 				}
 			}
-			// Shield up between swings, when the target is close — or
-			// when the target is winding up a mace smash at any range.
-			if ((dist < 4.0 || maceThreat) && !state.smashing
-					&& bot.getAttackCooldownProgress(0.5f) < 0.8f
+			// Shield: timed blocking — raise when the target is about
+			// to hit (he swung recently and his cooldown is nearly
+			// ready), on a mace threat at any range, or when low on
+			// HP; lower it when the threat is gone so the bot can
+			// swing freely.
+			boolean wantBlock = DockBrain.shouldBlock(dist, targetAttackReady, maceThreat,
+					bot.getHealth(), bot.getMaxHealth());
+			if (wantBlock && !state.smashing
 					&& bot.getOffHandStack().isOf(Items.SHIELD) && !bot.isUsingItem()) {
 				bot.setCurrentHand(Hand.OFF_HAND);
-			} else if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.SHIELD)
-					&& (dist >= 4.0 && !maceThreat || bot.getAttackCooldownProgress(0.5f) >= 0.8f)) {
+			} else if (bot.isUsingItem() && bot.getActiveItem().isOf(Items.SHIELD) && !wantBlock) {
 				bot.stopUsingItem();
 			}
 		}
 
 		// Movement: strafe around the target, close the gap, sprint when far.
 		moveBot(bot, state, target, dist, false);
+	}
+
+	// ---- Crystal / anchor PvP ---------------------------------------------------
+
+	/**
+	 * Crystal PvP, one tick. A 3-step state machine (after the
+	 * reference's BotCrystalPvp, re-implemented): place obsidian next
+	 * to the target → place the end crystal on it → retreat to a safe
+	 * distance and detonate it with a melee swing at the crystal
+	 * (server-side attack has no reach check, so the swing lands from
+	 * 5+ blocks). Returns true while the sequence is running (normal
+	 * melee pauses); false when crystal PvP does not apply (wrong
+	 * mode, target inside the arena, out of range, on cooldown, or
+	 * out of obsidian/crystals) so the bot fights normally instead.
+	 * The sequence moves the bot itself (walk in to place, back away
+	 * to detonate). Retries are bounded (3 per step) and a failure
+	 * resets the machine instead of looping forever.
+	 */
+	private static boolean tickCrystal(ServerPlayerEntity bot, BotState state,
+			ServerPlayerEntity target, double dist, long now) {
+		ServerWorld world = bot.getServerWorld();
+		if (state.crystalStep == 0) {
+			boolean inArena = DockArena.isNearProtected(target.getBlockPos(), 2);
+			if (!DockBrain.shouldAttemptCrystal(CURRENT_MODE, dist, target.isOnGround(),
+					inArena, now, state.lastCrystalMs)) {
+				return false;
+			}
+			if (findStack(bot, Items.OBSIDIAN) == null || findStack(bot, Items.END_CRYSTAL) == null) {
+				return false;
+			}
+			BlockPos at = findPlacementPos(world, target.getBlockPos(), bot.getBlockPos());
+			if (at == null) {
+				state.lastCrystalMs = now;
+				return false;
+			}
+			state.crystalObsidianPos = at;
+			state.crystalStep = 1;
+			state.crystalFails = 0;
+			DockMod.LOGGER.info("[Dok] {} starting crystal PvP at {}", state.name, at);
+			return true;
+		}
+		BlockPos at = state.crystalObsidianPos;
+		if (at == null) {
+			state.crystalStep = 0;
+			return false;
+		}
+		if (state.crystalStep == 1) {
+			// Step 1: place the obsidian. Walk in first if too far to reach it.
+			if (bot.getBlockPos().getSquaredDistance(at) > 20.25) {
+				moveBot(bot, state, target, dist, false);
+				return true;
+			}
+			aimAtBlock(bot, at);
+			ActionResult result = placeBlockAt(bot, at, Items.OBSIDIAN);
+			if (result == ActionResult.SUCCESS || result == ActionResult.CONSUME) {
+				state.crystalStep = 2;
+				state.crystalFails = 0;
+				return true;
+			}
+			if (++state.crystalFails >= 3) {
+				DockMod.LOGGER.info("[Dok] {} crystal PvP: obsidian placement failed, resetting", state.name);
+				resetCrystal(state, now);
+			}
+			return true;
+		}
+		if (state.crystalStep == 2) {
+			// Step 2: place the end crystal on the obsidian.
+			if (!world.getBlockState(at).isOf(net.minecraft.block.Blocks.OBSIDIAN)) {
+				state.crystalStep = 1;
+				return true;
+			}
+			if (!world.getBlockState(at.up()).isAir()) {
+				resetCrystal(state, now);
+				return true;
+			}
+			if (bot.getBlockPos().getSquaredDistance(at) > 20.25) {
+				moveBot(bot, state, target, dist, false);
+				return true;
+			}
+			aimAtBlock(bot, at);
+			ActionResult result = useBlockAt(bot, at, Items.END_CRYSTAL);
+			if (result == ActionResult.SUCCESS || result == ActionResult.CONSUME) {
+				state.crystalStep = 3;
+				state.crystalFails = 0;
+				return true;
+			}
+			if (++state.crystalFails >= 3) {
+				DockMod.LOGGER.info("[Dok] {} crystal PvP: crystal placement failed, resetting", state.name);
+				resetCrystal(state, now);
+			}
+			return true;
+		}
+		// Step 3: detonate. Retreat first, then swing at the crystal.
+		EndCrystalEntity crystal = findCrystal(world, at);
+		if (crystal == null) {
+			if (++state.crystalFails >= 3) {
+				resetCrystal(state, now);
+			} else {
+				state.crystalStep = 2;
+			}
+			return true;
+		}
+		double blastDist = bot.getPos().distanceTo(crystal.getPos());
+		if (DockBrain.shouldRetreatFromBlast(blastDist)) {
+			moveBot(bot, state, target, dist, true);
+			return true;
+		}
+		aimAt(bot, crystal.getEyePos());
+		if (attack(bot, state, crystal)) {
+			DockMod.LOGGER.info("[Dok] {} detonated an end crystal", state.name);
+			resetCrystal(state, now);
+		}
+		return true;
+	}
+
+	private static void resetCrystal(BotState state, long now) {
+		state.crystalStep = 0;
+		state.crystalObsidianPos = null;
+		state.crystalFails = 0;
+		state.lastCrystalMs = now;
+	}
+
+	/**
+	 * Anchor PvP, one tick. Same 3-step shape as crystal: place the
+	 * respawn anchor next to the target → charge it with glowstone →
+	 * retreat to a safe distance and detonate it by right-clicking it.
+	 * Anchors only explode outside the Nether (Overworld/End), so the
+	 * gate requires that dimension. Returns true while the sequence is
+	 * running; false when anchor PvP does not apply.
+	 */
+	private static boolean tickAnchor(ServerPlayerEntity bot, BotState state,
+			ServerPlayerEntity target, double dist, long now) {
+		ServerWorld world = bot.getServerWorld();
+		if (state.anchorStep == 0) {
+			boolean inArena = DockArena.isNearProtected(target.getBlockPos(), 2);
+			boolean anchorExplodes = world.getRegistryKey() == World.OVERWORLD
+					|| world.getRegistryKey() == World.END;
+			if (!DockBrain.shouldAttemptAnchor(CURRENT_MODE, dist, target.isOnGround(),
+					inArena, bot.getHealth(), bot.getMaxHealth(),
+					anchorExplodes, now, state.lastAnchorMs)) {
+				return false;
+			}
+			if (findStack(bot, Items.RESPAWN_ANCHOR) == null
+					|| findStack(bot, Items.GLOWSTONE) == null) {
+				return false;
+			}
+			BlockPos at = findPlacementPos(world, target.getBlockPos(), bot.getBlockPos());
+			if (at == null) {
+				state.lastAnchorMs = now;
+				return false;
+			}
+			state.anchorPos = at;
+			state.anchorStep = 1;
+			state.anchorFails = 0;
+			DockMod.LOGGER.info("[Dok] {} starting anchor PvP at {}", state.name, at);
+			return true;
+		}
+		BlockPos at = state.anchorPos;
+		if (at == null) {
+			state.anchorStep = 0;
+			return false;
+		}
+		if (state.anchorStep == 1) {
+			// Step 1: place the anchor. Walk in first if too far to reach it.
+			if (bot.getBlockPos().getSquaredDistance(at) > 20.25) {
+				moveBot(bot, state, target, dist, false);
+				return true;
+			}
+			aimAtBlock(bot, at);
+			ActionResult result = placeBlockAt(bot, at, Items.RESPAWN_ANCHOR);
+			if (result == ActionResult.SUCCESS || result == ActionResult.CONSUME) {
+				state.anchorStep = 2;
+				state.anchorFails = 0;
+				return true;
+			}
+			if (++state.anchorFails >= 3) {
+				DockMod.LOGGER.info("[Dok] {} anchor PvP: anchor placement failed, resetting", state.name);
+				resetAnchor(state, now);
+			}
+			return true;
+		}
+		if (state.anchorStep == 2) {
+			// Step 2: charge the anchor with glowstone (1 charge is enough to detonate).
+			if (!world.getBlockState(at).isOf(net.minecraft.block.Blocks.RESPAWN_ANCHOR)) {
+				state.anchorStep = 1;
+				return true;
+			}
+			int charges = world.getBlockState(at).get(RespawnAnchorBlock.CHARGES);
+			if (charges >= 1) {
+				state.anchorStep = 3;
+				state.anchorFails = 0;
+				return true;
+			}
+			if (bot.getBlockPos().getSquaredDistance(at) > 20.25) {
+				moveBot(bot, state, target, dist, false);
+				return true;
+			}
+			aimAtBlock(bot, at);
+			ActionResult result = useBlockAt(bot, at, Items.GLOWSTONE);
+			if (result != ActionResult.SUCCESS && result != ActionResult.CONSUME
+					&& ++state.anchorFails >= 3) {
+				DockMod.LOGGER.info("[Dok] {} anchor PvP: charging failed, resetting", state.name);
+				resetAnchor(state, now);
+			}
+			return true;
+		}
+		// Step 3: detonate. Retreat first, then right-click the anchor.
+		if (!world.getBlockState(at).isOf(net.minecraft.block.Blocks.RESPAWN_ANCHOR)
+				|| world.getBlockState(at).get(RespawnAnchorBlock.CHARGES) < 1) {
+			state.anchorStep = 2;
+			return true;
+		}
+		double blastDist = bot.getPos().distanceTo(Vec3d.ofCenter(at));
+		if (DockBrain.shouldRetreatFromBlast(blastDist)) {
+			moveBot(bot, state, target, dist, true);
+			return true;
+		}
+		aimAtBlock(bot, at);
+		ActionResult result = useBlockAt(bot, at, Items.RESPAWN_ANCHOR);
+		if (result == ActionResult.SUCCESS || result == ActionResult.CONSUME) {
+			DockMod.LOGGER.info("[Dok] {} detonated a respawn anchor", state.name);
+		}
+		resetAnchor(state, now);
+		return true;
+	}
+
+	private static void resetAnchor(BotState state, long now) {
+		state.anchorStep = 0;
+		state.anchorPos = null;
+		state.anchorFails = 0;
+		state.lastAnchorMs = now;
+	}
+
+	/** Best block to place obsidian/anchor on: air with air above, next to the target, closest to the bot. */
+	private static BlockPos findPlacementPos(ServerWorld world, BlockPos targetPos, BlockPos botPos) {
+		BlockPos best = null;
+		double bestDist = Double.MAX_VALUE;
+		for (int dx = -1; dx <= 1; dx++) {
+			for (int dz = -1; dz <= 1; dz++) {
+				if (dx == 0 && dz == 0) {
+					continue;
+				}
+				BlockPos at = targetPos.add(dx, 0, dz);
+				if (!world.getBlockState(at).isAir() || !world.getBlockState(at.up()).isAir()) {
+					continue;
+				}
+				double d = at.getSquaredDistance(botPos);
+				if (d < bestDist) {
+					bestDist = d;
+					best = at;
+				}
+			}
+		}
+		return best;
+	}
+
+	/** The end crystal sitting on the obsidian, if there is one. */
+	private static EndCrystalEntity findCrystal(ServerWorld world, BlockPos at) {
+		for (EndCrystalEntity crystal : world.getEntitiesByClass(EndCrystalEntity.class,
+				new Box(at).expand(2.0), e -> true)) {
+			return crystal;
+		}
+		return null;
+	}
+
+	/** Aim at a block's centre (for placing / using it). */
+	private static void aimAtBlock(ServerPlayerEntity bot, BlockPos pos) {
+		aimAt(bot, Vec3d.ofCenter(pos));
+	}
+
+	/** Right-click to PLACE a block item at the given position (hits the block below it, face up). */
+	private static ActionResult placeBlockAt(ServerPlayerEntity bot, BlockPos at, Item item) {
+		if (!selectItem(bot, item)) {
+			return ActionResult.FAIL;
+		}
+		BlockPos below = at.down();
+		BlockHitResult hit = new BlockHitResult(Vec3d.ofCenter(below), Direction.UP, below, false);
+		return bot.interactionManager.interactBlock(bot, bot.getServerWorld(),
+				bot.getMainHandStack(), Hand.MAIN_HAND, hit);
+	}
+
+	/** Right-click to USE a block at the given position (hits the block itself, face up). */
+	private static ActionResult useBlockAt(ServerPlayerEntity bot, BlockPos at, Item item) {
+		if (!selectItem(bot, item)) {
+			return ActionResult.FAIL;
+		}
+		BlockHitResult hit = new BlockHitResult(Vec3d.ofCenter(at), Direction.UP, at, false);
+		return bot.interactionManager.interactBlock(bot, bot.getServerWorld(),
+				bot.getMainHandStack(), Hand.MAIN_HAND, hit);
 	}
 
 	// ---- Real eating --------------------------------------------------------------------------
@@ -1152,22 +1605,38 @@ public final class DockBot {
 
 	// ---- Combat helpers ----------------------------------------------------------------------------
 
-	/** One melee swing, gated on the attack cooldown (miss/mistake rolls apply). */
-	private static void attack(ServerPlayerEntity bot, BotState state, PlayerEntity target) {
+	/**
+	 * One melee swing, gated on the attack cooldown (miss/mistake
+	 * rolls apply). Returns true when the bot actually swung.
+	 * Server-side {@code PlayerEntity.attack} has no reach check, so
+	 * a swing at a crystal entity detonates it even from a few blocks
+	 * away (the reference does the same).
+	 */
+	private static boolean attack(ServerPlayerEntity bot, BotState state, Entity target) {
 		if (bot.isUsingItem()) {
 			bot.stopUsingItem();
 		}
 		if (bot.getAttackCooldownProgress(0.5f) < 0.9f) {
-			return;
+			return false;
 		}
 		if (DockBrain.shouldMiss(bot.getRandom().nextDouble())) {
-			return;
+			return false;
 		}
 		if (DockBrain.shouldMistake(bot.getRandom().nextDouble())) {
-			return;
+			return false;
 		}
 		bot.attack(target);
 		bot.resetLastAttackedTicks();
+		return true;
+	}
+
+	/** Swing at the target if he is in melee range and the cooldown is ready. */
+	private static boolean tryAttack(ServerPlayerEntity bot, BotState state,
+			PlayerEntity target, double dist) {
+		if (dist > DockBrain.MELEE_RANGE) {
+			return false;
+		}
+		return attack(bot, state, target);
 	}
 
 	/** Smooth aim: turn toward the predicted eye position, at most 25°/tick. */
@@ -1223,12 +1692,21 @@ public final class DockBot {
 		if (bot.age % DockBrain.STRAFE_FLIP_TICKS == 0) {
 			state.strafeDir = DockBrain.strafeDirection(bot.age);
 		}
-		double forwardAmount = retreating ? -1.0
-				: (dist > 2.5 ? 1.0 : (dist < DockBrain.TOO_CLOSE_RANGE ? -0.6 : 0.0));
+		// FIX (circling bug): the old code stopped closing in at 2.5
+		// blocks (forward 0 in the 1.5–2.5 band) and only strafed —
+		// so the bot orbited the player at ~2 blocks forever,
+		// strafing instead of fighting. Now the bot ALWAYS presses
+		// into the target until he is right on top of him (inside
+		// 1.2 blocks he backs off a little so he doesn't stand inside
+		// the player). Strafe is a sideways dodge added to forward
+		// motion, never a replacement for it — and it is weaker in
+		// melee (a dodge) than at range.
+		double forwardAmount = retreating ? -1.0 : (dist > 1.2 ? 1.0 : -0.6);
 		boolean sprint = !retreating && DockBrain.shouldSprint(dist);
 		bot.setSprinting(sprint);
 		double speed = sprint ? 0.28 : 0.20; // blocks per tick
-		Vec3d delta = forward.multiply(forwardAmount * speed).add(strafe.multiply(0.6 * speed));
+		double strafeAmount = dist <= DockBrain.MELEE_RANGE ? 0.3 : 0.6;
+		Vec3d delta = forward.multiply(forwardAmount * speed).add(strafe.multiply(strafeAmount * speed));
 		bot.move(MovementType.SELF, delta);
 
 		// Water: swim up and keep moving instead of sinking.

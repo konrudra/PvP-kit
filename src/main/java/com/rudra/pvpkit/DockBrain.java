@@ -108,8 +108,29 @@ public final class DockBrain {
 	// ---- Thresholds -------------------------------------------------------
 	/** Heal (retreat + real golden-apple eat) below this fraction of max HP. */
 	public static final float HEAL_BELOW_FRACTION = 0.30f;
-	/** Totem in the off hand below this fraction of max HP. */
-	public static final float TOTEM_BELOW_FRACTION = 0.10f;
+	/** Totem in the off hand below this fraction of max HP.
+	 * 40% (8 HP at the normal 20 HP) — a totem must already be in the
+	 * off hand BEFORE the killing blow lands, not after. At the old
+	 * 10% a single mace smash could kill Dok before he ever swapped. */
+	public static final float TOTEM_BELOW_FRACTION = 0.40f;
+	/** Raise the shield below this fraction of max HP (low-health defence). */
+	public static final float SHIELD_LOW_HP_FRACTION = 0.30f;
+	/** Shield distance: block a close target inside this range. */
+	public static final double SHIELD_BLOCK_RANGE = 3.5;
+	/** Crystal PvP: attempt when the target is in this band (blocks). */
+	public static final double CRYSTAL_MIN_RANGE = 2.5;
+	public static final double CRYSTAL_MAX_RANGE = 8.0;
+	/** Crystal/anchor: detonate only once Dok is this far from the blast. */
+	public static final double BLAST_SAFE_DIST = 5.0;
+	/** Anchor PvP: attempt when the target is in this band (blocks). */
+	public static final double ANCHOR_MIN_RANGE = 2.0;
+	public static final double ANCHOR_MAX_RANGE = 8.0;
+	/** Anchor PvP: only attempt while Dok is above this health fraction. */
+	public static final float ANCHOR_MIN_HEALTH_FRACTION = 0.4f;
+	/** Ticks to wait between crystal attempts (place → detonate → next). */
+	public static final long CRYSTAL_COOLDOWN_MS = 8000;
+	/** Ticks to wait between anchor attempts. */
+	public static final long ANCHOR_COOLDOWN_MS = 8000;
 	/** Eat cooked beef when the hunger bar is below this (max 20). */
 	public static final int FOOD_BELOW_HUNGER = 20;
 	/** Throw XP bottles when any armour piece is below this durability fraction. */
@@ -206,6 +227,85 @@ public final class DockBrain {
 			}
 		}
 		return best;
+	}
+
+	/**
+	 * Weapon for the current PvP mode ({@code /dock mode}). Single-weapon
+	 * modes stick to their weapon: sword mode fights with the sword
+	 * (bow only to pressure a far target while closing in), axe mode
+	 * with the axe, mace mode smashes when ready and follows up with
+	 * the sword. Crystal, anchor and mixed use the scored choice.
+	 */
+	public static Weapon chooseWeaponForMode(DockPvpMode.Mode mode, double distance,
+			boolean smashReady, boolean targetBlocking, boolean crossbowReady) {
+		switch (mode) {
+			case SWORD:
+				return distance > BOW_RANGE ? Weapon.BOW : Weapon.SWORD;
+			case AXE:
+				return distance > BOW_RANGE ? Weapon.BOW : Weapon.AXE;
+			case MACE:
+				if (smashReady && distance >= SMASH_MIN_RANGE && distance <= SMASH_MAX_RANGE) {
+					return Weapon.MACE;
+				}
+				return distance > BOW_RANGE ? Weapon.BOW : Weapon.SWORD;
+			case CRYSTAL:
+			case ANCHOR:
+			case MIXED:
+			default:
+				return chooseWeapon(distance, smashReady, targetBlocking, crossbowReady);
+		}
+	}
+
+	/** True when Dok should raise his shield right now. */
+	public static boolean shouldBlock(double distance, boolean targetAttackReady,
+			boolean maceThreat, float health, float maxHealth) {
+		if (maceThreat) {
+			return true;
+		}
+		if (health < maxHealth * SHIELD_LOW_HP_FRACTION) {
+			return true;
+		}
+		return distance <= SHIELD_BLOCK_RANGE && targetAttackReady;
+	}
+
+	/** True when a crystal attempt may start (mode, range, ground, arena, cooldown). */
+	public static boolean shouldAttemptCrystal(DockPvpMode.Mode mode, double distance,
+			boolean targetOnGround, boolean targetInArena, long nowMs, long lastCrystalMs) {
+		if (!DockPvpMode.usesCrystal(mode)) {
+			return false;
+		}
+		if (targetInArena || !targetOnGround) {
+			return false;
+		}
+		return distance >= CRYSTAL_MIN_RANGE && distance <= CRYSTAL_MAX_RANGE
+				&& nowMs - lastCrystalMs >= CRYSTAL_COOLDOWN_MS;
+	}
+
+	/** True when an anchor attempt may start (mode, range, ground, arena, health, cooldown). */
+	public static boolean shouldAttemptAnchor(DockPvpMode.Mode mode, double distance,
+			boolean targetOnGround, boolean targetInArena, float health, float maxHealth,
+			boolean inOverworld, long nowMs, long lastAnchorMs) {
+		if (!DockPvpMode.usesAnchor(mode)) {
+			return false;
+		}
+		if (targetInArena || !targetOnGround || !inOverworld) {
+			return false;
+		}
+		if (health < maxHealth * ANCHOR_MIN_HEALTH_FRACTION) {
+			return false;
+		}
+		return distance >= ANCHOR_MIN_RANGE && distance <= ANCHOR_MAX_RANGE
+				&& nowMs - lastAnchorMs >= ANCHOR_COOLDOWN_MS;
+	}
+
+	/** True when Dok is far enough from the blast to detonate it. */
+	public static boolean safeToDetonate(double distToBlast) {
+		return distToBlast >= BLAST_SAFE_DIST;
+	}
+
+	/** True when Dok should keep backing away from the blast before detonating. */
+	public static boolean shouldRetreatFromBlast(double distToBlast) {
+		return distToBlast < BLAST_SAFE_DIST;
 	}
 
 	/** True when Dok should jump and mace-smash right now. */
