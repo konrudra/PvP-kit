@@ -56,6 +56,10 @@ public final class KitSpec {
 					e("minecraft:unbreaking", 3))),
 			new Entry("minecraft:shield", 1, List.of(
 					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
+			// Elytra — for the PLAYER only. Dock never flies and never
+			// gets one (see DockBot.equipKit, which skips it).
+			new Entry("minecraft:elytra", 1, List.of(
+					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
 			// Armour
 			new Entry("minecraft:netherite_helmet", 1, List.of(
 					e("minecraft:protection", 4), e("minecraft:respiration", 3),

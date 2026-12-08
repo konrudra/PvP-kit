@@ -6,6 +6,8 @@ import java.util.UUID;
 
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.enchantment.Enchantment;
+import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.item.ArmorItem;
 import net.minecraft.item.Item;
 import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
@@ -59,12 +61,17 @@ public final class PvpKit {
 			out.add(stack);
 		}
 		for (KitSpec.Entry entry : KitSpec.SPLASH_POTIONS) {
-			ItemStack splash = PotionContentsComponent.createStack(Items.SPLASH_POTION,
-					potion(world, entry.itemId()));
-			splash.setCount(entry.count());
-			out.add(splash);
+			out.add(splashPotion(world, entry.itemId(), entry.count()));
 		}
 		return out;
+	}
+
+	/** One splash potion stack, used by the kit and by the Dock shop. */
+	public static ItemStack splashPotion(ServerWorld world, String id, int count) {
+		ItemStack splash = PotionContentsComponent.createStack(Items.SPLASH_POTION,
+				potion(world, id));
+		splash.setCount(count);
+		return splash;
 	}
 
 	/** Give the kit to a player, honouring the 10-second cooldown. */
@@ -81,7 +88,24 @@ public final class PvpKit {
 		ServerWorld world = player.getServerWorld();
 		int given = 0;
 		for (ItemStack stack : build(world)) {
-			player.getInventory().offerOrDrop(stack);
+			// Armour goes straight onto the player, not into the inventory:
+			// whatever was worn moves to the inventory first, never deleted.
+			EquipmentSlot slot = null;
+			if (stack.getItem() instanceof ArmorItem armor) {
+				EquipmentSlot type = armor.getSlotType();
+				if (type.getType() == EquipmentSlot.Type.HUMANOID_ARMOR) {
+					slot = type;
+				}
+			}
+			if (slot != null) {
+				ItemStack worn = player.getEquippedStack(slot);
+				if (!worn.isEmpty()) {
+					player.getInventory().offerOrDrop(worn);
+				}
+				player.equipStack(slot, stack);
+			} else {
+				player.getInventory().offerOrDrop(stack);
+			}
 			given++;
 		}
 		// Offhand totem: if the offhand is free, move one totem there.
@@ -97,7 +121,7 @@ public final class PvpKit {
 			}
 		}
 		player.sendMessage(Text.literal(
-				"§6§lPvP Kit §r§a— full enchanted netherite PvP kit received! (" + given + " stacks)"), false);
+				"§6§lPvP BOT §r§a— full enchanted netherite PvP kit received! (" + given + " stacks)"), false);
 		DockMod.LOGGER.info("[PvP Kit] Gave PvP kit to {}", player.getName().getString());
 	}
 }
