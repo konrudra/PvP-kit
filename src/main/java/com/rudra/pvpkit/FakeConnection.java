@@ -5,6 +5,7 @@ import java.net.SocketAddress;
 
 import net.minecraft.network.ClientConnection;
 import net.minecraft.network.NetworkSide;
+import net.minecraft.network.NetworkState;
 import net.minecraft.network.PacketCallbacks;
 import net.minecraft.network.listener.PacketListener;
 import net.minecraft.network.packet.Packet;
@@ -26,6 +27,50 @@ import net.minecraft.text.Text;
 public final class FakeConnection extends ClientConnection {
 	public FakeConnection() {
 		super(NetworkSide.SERVERBOUND);
+	}
+
+	/** The play-phase listener registered by {@link #transitionInbound}. */
+	private PacketListener listener;
+
+	/**
+	 * Register the play-phase packet listener WITHOUT touching the Netty
+	 * channel.
+	 *
+	 * <p>Vanilla's {@code ClientConnection.transitionInbound} ends with
+	 * {@code this.channel.writeAndFlush(...)} — but a fake connection has
+	 * no Netty channel: {@code channel} is null until a real client
+	 * connects (it is only set in {@code channelActive}). Calling the
+	 * vanilla method therefore throws a NullPointerException inside
+	 * {@code PlayerManager.onPlayerConnect}, the join aborts before Dock
+	 * is added to the player list, and {@code /dock spawn} fails with
+	 * Dock never appearing. That was the v2.0.0 spawn bug on every
+	 * version. This override does exactly the same side/phase validation
+	 * and listener bookkeeping as vanilla, minus the channel write, and
+	 * keeps the listener in {@link #listener} so {@link #getPacketListener()}
+	 * (used by the keepalive answer below) still finds it. Herobot solves
+	 * the same problem by giving its fake connection a real
+	 * EmbeddedChannel; we keep the connection channel-less and skip the
+	 * write instead — same result, no mixin needed.</p>
+	 */
+	@Override
+	public <T extends PacketListener> void transitionInbound(NetworkState<T> state, T packetListener) {
+		if (packetListener.getSide() != this.getSide()) {
+			throw new IllegalStateException("Trying to set listener for wrong side: connection is "
+					+ this.getSide() + ", but listener is " + packetListener.getSide());
+		}
+		if (state.id() != packetListener.getPhase()) {
+			throw new IllegalStateException("Listener protocol (" + packetListener.getPhase()
+					+ ") does not match requested one " + state.id());
+		}
+		if (state.side() != this.getSide()) {
+			throw new IllegalStateException("Invalid inbound protocol: " + state.id());
+		}
+		this.listener = packetListener;
+	}
+
+	@Override
+	public PacketListener getPacketListener() {
+		return this.listener;
 	}
 
 	@Override

@@ -21,6 +21,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.common.SyncedClientOptions;
 import net.minecraft.network.packet.s2c.play.PositionFlag;
+import net.minecraft.registry.Registries;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ConnectedClientData;
 import net.minecraft.server.network.ServerPlayNetworkHandler;
@@ -80,6 +81,8 @@ public final class DockBot {
 
 	private static final class BotState {
 		final ServerPlayerEntity bot;
+		/** The network handler registered for this bot at spawn time. */
+		final ServerPlayNetworkHandler handler;
 		int strafeDir = 1;
 		long lastSmashMs = 0;
 		long lastPearlMs = 0;
@@ -88,8 +91,9 @@ public final class DockBot {
 		int lastBowShotTick = -1000;
 		boolean smashing = false;
 
-		BotState(ServerPlayerEntity bot) {
+		BotState(ServerPlayerEntity bot, ServerPlayNetworkHandler handler) {
 			this.bot = bot;
+			this.handler = handler;
 		}
 	}
 
@@ -110,18 +114,24 @@ public final class DockBot {
 
 		// Register him in the player list through a connection that goes
 		// nowhere. This is what makes him a visible player entity.
+		// (v2.0.1: FakeConnection no longer throws inside onPlayerConnect
+		// — see FakeConnection.transitionInbound.)
 		FakeConnection connection = new FakeConnection();
 		ConnectedClientData clientData = ConnectedClientData.createDefault(profile, false);
 		bot.networkHandler = new ServerPlayNetworkHandler(server, connection, bot, clientData);
 		server.getPlayerManager().onPlayerConnect(connection, bot, clientData);
 
 		// onPlayerConnect may move a new player to the world spawn, so
-		// place Dock next to his challenger afterwards.
+		// place Dock next to his challenger afterwards. Teleport (not
+		// refreshPositionAndAngles): a proper teleport updates the bot's
+		// tracked position and the network handler, so other players
+		// actually see him where he is. Same approach as Herobot's
+		// BotPlayer.createFake.
 		Vec3d pos = player.getPos();
 		double angle = player.getRandom().nextDouble() * Math.PI * 2;
 		double x = pos.x + Math.cos(angle) * 2.5;
 		double z = pos.z + Math.sin(angle) * 2.5;
-		bot.refreshPositionAndAngles(x, pos.y, z, player.getYaw(), 0.0f);
+		bot.teleport(bot.getServerWorld(), x, pos.y, z, Set.of(), player.getYaw(), 0.0f);
 
 		// Stats: 40 hearts, faster, harder hits.
 		bot.getAttributeInstance(EntityAttributes.GENERIC_MAX_HEALTH).setBaseValue(KitSpec.BOT_MAX_HEALTH);
@@ -134,7 +144,7 @@ public final class DockBot {
 		// Same enchanted netherite kit as the player.
 		equipKit(bot, world);
 
-		BOTS.put(bot.getUuid(), new BotState(bot));
+		BOTS.put(bot.getUuid(), new BotState(bot, bot.networkHandler));
 		player.sendMessage(Text.literal("§6§lDock §r§ahas entered the fight! Good luck."), false);
 		DockMod.LOGGER.info("[Dock] Spawned fake-player bot Dock for {}",
 				player.getName().getString());
@@ -177,7 +187,10 @@ public final class DockBot {
 	public static int removeAll(MinecraftServer server) {
 		int removed = 0;
 		for (UUID uuid : Set.copyOf(BOTS.keySet())) {
-			ServerPlayerEntity bot = server.getPlayerManager().getPlayer(uuid);
+			// Use the exact bot object stored at spawn — never look a
+			// player up by UUID here (see the HARD GUARD in onServerTick).
+			BotState state = BOTS.get(uuid);
+			ServerPlayerEntity bot = state == null ? null : state.bot;
 			if (bot != null) {
 				try {
 					server.getPlayerManager().remove(bot);
@@ -195,9 +208,8 @@ public final class DockBot {
 	/** Count living Dock bots. */
 	public static int count(MinecraftServer server) {
 		int n = 0;
-		for (UUID uuid : BOTS.keySet()) {
-			ServerPlayerEntity bot = server.getPlayerManager().getPlayer(uuid);
-			if (bot != null && bot.isAlive()) {
+		for (BotState state : BOTS.values()) {
+			if (state != null && state.bot != null && state.bot.isAlive()) {
 				n++;
 			}
 		}
@@ -239,6 +251,10 @@ public final class DockBot {
 			return false;
 		}
 		stack.decrement(1);
+		// Proof of who used what: every item Dock consumes is logged with
+		// his name, so in-game testing can show the player never uses
+		// anything — only Dock does. See the HARD GUARD in onServerTick.
+		DockMod.LOGGER.info("[Dock] Dock used {}", Registries.ITEM.getId(item));
 		return true;
 	}
 
@@ -255,6 +271,17 @@ public final class DockBot {
 	/**
 	 * Called every server tick (END_SERVER_TICK). Drives every Dock bot:
 	 * target, strafe, sprint, weapon, bow, mace smash, pearl, heal, totem.
+	 *
+	 * <p><b>HARD GUARD — 100% of the automation belongs to Dock, 0% to
+	 * the player.</b> The AI may ONLY ever act on the exact bot object
+	 * created in {@link #spawn}. No player-manager lookup by UUID happens
+	 * here, so a real player object can never reach {@link #tickBot}.
+	 * On top of that, a bot is ticked only if his UUID is still in
+	 * {@code BOTS}, his profile name is "Dock", and his network handler
+	 * is the one registered at spawn and points back at him. If ANY check
+	 * fails, the entry is dropped and the entity is never acted on —
+	 * the real player is never made to pearl, wind-charge, eat, shield,
+	 * or do anything else automatically, ever.</p>
 	 */
 	public static void onServerTick(MinecraftServer server) {
 		if (BOTS.isEmpty()) {
@@ -264,9 +291,19 @@ public final class DockBot {
 		Iterator<Map.Entry<UUID, BotState>> it = BOTS.entrySet().iterator();
 		while (it.hasNext()) {
 			Map.Entry<UUID, BotState> entry = it.next();
-			ServerPlayerEntity bot = server.getPlayerManager().getPlayer(entry.getKey());
 			BotState state = entry.getValue();
-			if (bot == null || !bot.isAlive()) {
+			ServerPlayerEntity bot = state == null ? null : state.bot;
+			if (bot == null || !bot.isAlive()
+					|| !entry.getKey().equals(bot.getUuid())
+					|| !BOTS.containsKey(bot.getUuid())
+					|| !BOT_NAME.equals(bot.getGameProfile().getName())
+					|| state.handler == null || bot.networkHandler != state.handler
+					|| bot.networkHandler.player != bot) {
+				DockMod.LOGGER.warn("[Dock] HARD GUARD: refusing to tick {} (uuid={}, name={}, handlerOk={}) — not Dock, removing entry",
+						bot == null ? "null" : bot.getClass().getSimpleName(),
+						bot == null ? entry.getKey() : bot.getUuid(),
+						bot == null ? "?" : bot.getGameProfile().getName(),
+						bot != null && state != null && bot.networkHandler == state.handler);
 				it.remove();
 				continue;
 			}
@@ -408,5 +445,12 @@ public final class DockBot {
 		double speed = sprint ? 0.28 : 0.20; // blocks per tick
 		Vec3d delta = forward.multiply(forwardAmount * speed).add(strafe.multiply(0.6 * speed));
 		bot.move(MovementType.SELF, delta);
+		// Reference-inspired navigation (PVP Bot's BotNavigation, own
+		// code): if a wall blocks the way, jump it instead of pushing
+		// into it forever. Never during a mace smash — the smash has its
+		// own vertical velocity.
+		if (bot.horizontalCollision && bot.isOnGround() && !state.smashing) {
+			bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
+		}
 	}
 }
