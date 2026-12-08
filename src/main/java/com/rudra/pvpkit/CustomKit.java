@@ -112,27 +112,35 @@ public final class CustomKit {
 		List<SlotStack> out = new ArrayList<>();
 		try {
 			for (String line : Files.readAllLines(f)) {
-				String[] parts = line.split("\\|", -1);
-				if (parts.length < 4) {
-					continue;
-				}
-				int slot = Integer.parseInt(parts[0]);
-				Item item = Registries.ITEM.get(Identifier.of(parts[1]));
-				if (item == null || item == Items.AIR) {
-					continue;
-				}
-				ItemStack stack = new ItemStack(item, Integer.parseInt(parts[2]));
-				if (!parts[3].isEmpty()) {
-					for (String ench : parts[3].split(",")) {
-						String[] kv = ench.split(":");
-						if (kv.length == 2) {
-							stack.addEnchantment(enchant(world, kv[0]), Integer.parseInt(kv[1]));
+				// One corrupt line (bad item id, unknown enchantment) must
+				// never fail the whole /pvpkit custom — skip it and keep
+				// loading the rest of the kit.
+				try {
+					String[] parts = line.split("\\|", -1);
+					if (parts.length < 4) {
+						continue;
+					}
+					int slot = Integer.parseInt(parts[0]);
+					Item item = Registries.ITEM.get(Identifier.of(parts[1]));
+					if (item == null || item == Items.AIR) {
+						continue;
+					}
+					ItemStack stack = new ItemStack(item, Integer.parseInt(parts[2]));
+					if (!parts[3].isEmpty()) {
+						for (String ench : parts[3].split(",")) {
+							String[] kv = ench.split(":");
+							if (kv.length == 2) {
+								stack.addEnchantment(enchant(world, kv[0]), Integer.parseInt(kv[1]));
+							}
 						}
 					}
+					out.add(new SlotStack(slot, stack));
+				} catch (IllegalArgumentException | java.util.NoSuchElementException e) {
+					DockMod.LOGGER.warn("[CustomKit] Skipping corrupt custom-kit line for {}: {}",
+							player.getName().getString(), e.toString());
 				}
-				out.add(new SlotStack(slot, stack));
 			}
-		} catch (IOException | NumberFormatException e) {
+		} catch (IOException e) {
 			DockMod.LOGGER.warn("[CustomKit] Could not load custom kit for {}: {}",
 					player.getName().getString(), e.toString());
 			return null;

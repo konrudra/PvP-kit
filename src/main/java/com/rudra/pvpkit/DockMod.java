@@ -7,10 +7,12 @@ import java.util.UUID;
 import net.fabricmc.api.ModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerEntityEvents;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.player.AttackBlockCallback;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.minecraft.entity.mob.CreeperEntity;
 import net.minecraft.entity.TntEntity;
 import net.minecraft.item.Items;
@@ -20,7 +22,7 @@ import org.slf4j.LoggerFactory;
 
 /**
  * PvP Kit — the mod is called "PvP Kit" (mod id {@code dock}) and its
- * fighting bot is named Dock.
+ * fighting bot is named Dok.
  *
  * <p>Server-side mod: commands and the bot run on the server, so it works
  * in singleplayer (integrated server) and on dedicated servers. It must
@@ -38,6 +40,20 @@ public class DockMod implements ModInitializer {
 		CommandRegistrationCallback.EVENT.register(
 				(dispatcher, registryAccess, environment) -> DockCommands.register(dispatcher));
 		ServerTickEvents.END_SERVER_TICK.register(DockBot::onServerTick);
+		// Bot persistence: restore the living-bot list shortly after
+		// the server starts (DockBot retries if the world is not ready).
+		ServerLifecycleEvents.SERVER_STARTED.register(DockBot::scheduleRestore);
+		// Click-to-spawn NPC: right-clicking him spawns one bot, and
+		// the trade UI never opens (SUCCESS consumes the interaction).
+		// Server-side only — a vanilla client needs no mod for this.
+		UseEntityCallback.EVENT.register((player, world, hand, entity, hitResult) -> {
+			if (!world.isClient() && DockBot.isSpawnNpc(entity)
+					&& player instanceof net.minecraft.server.network.ServerPlayerEntity spawner) {
+				DockBot.spawnForClick(spawner);
+				return ActionResult.SUCCESS;
+			}
+			return ActionResult.PASS;
+		});
 		// Arena protection: nothing inside the arena may be broken —
 		// not by mining, not by TNT, not by creepers, not by a mace.
 		// Only /dock arena remove can clear it.

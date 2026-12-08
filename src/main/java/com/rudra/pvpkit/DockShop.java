@@ -18,7 +18,7 @@ import net.minecraft.village.VillagerType;
 /**
  * /dock shop — summons the diamond shopkeeper.
  *
- * <p>A villager named "Dock Shop" who stands still (AI disabled) and
+ * <p>A villager named "Dok Shop" who stands still (AI disabled) and
  * always has stock: every trade has effectively unlimited uses, so he
  * never runs out and never needs restocking. Everything is priced in
  * diamonds. There is deliberately <b>no</b> trade that gives diamonds —
@@ -36,7 +36,7 @@ public final class DockShop {
 	private DockShop() {
 	}
 
-	public static final String SHOP_NAME = "Dock Shop";
+	public static final String SHOP_NAME = "Dok Shop";
 
 	/** Summon the shopkeeper next to the player. */
 	public static VillagerEntity summon(ServerPlayerEntity player) {
@@ -98,13 +98,13 @@ public final class DockShop {
 		world.spawnEntity(shop);
 		summonDiamondVillager(player, world);
 		player.sendMessage(Text.literal(
-				"§b§lDock Shop §r§a— the shopkeepers are here! Right-click the item shopkeeper to trade, or Diamond Dock for unlimited diamonds (1 dirt = 64 diamonds)."), false);
-		DockMod.LOGGER.info("[Dock] Summoned shopkeeper for {}", player.getName().getString());
+				"§b§lDok Shop §r§a— the shopkeepers are here! Right-click the item shopkeeper to trade, or Diamond Dok for unlimited diamonds (1 dirt = 64 diamonds)."), false);
+		DockMod.LOGGER.info("[Dok] Summoned shopkeeper for {}", player.getName().getString());
 		return shop;
 	}
 
 	/** The unlimited-diamond villager: 1 dirt -> 64 diamonds, never runs out. */
-	public static final String DIAMOND_SHOP_NAME = "Diamond Dock";
+	public static final String DIAMOND_SHOP_NAME = "Diamond Dok";
 
 	/** Summon the diamond villager inside the trading hall (or by the player). */
 	private static void summonDiamondVillager(ServerPlayerEntity player, ServerWorld world) {
@@ -129,7 +129,7 @@ public final class DockShop {
 		addOffer(offers, new ItemStack(Items.DIRT, 1), new ItemStack(Items.DIAMOND, 64));
 		diamond.setOffers(offers);
 		world.spawnEntity(diamond);
-		DockMod.LOGGER.info("[Dock] Summoned diamond villager for {}", player.getName().getString());
+		DockMod.LOGGER.info("[Dok] Summoned diamond villager for {}", player.getName().getString());
 	}
 
 	/** Enchantment entry for the given id in this world. */

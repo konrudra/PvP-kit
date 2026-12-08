@@ -66,7 +66,7 @@ public final class PvpKit {
 		return out;
 	}
 
-	/** One splash potion stack, used by the kit and by the Dock shop. */
+	/** One splash potion stack, used by the kit and by the Dok shop. */
 	public static ItemStack splashPotion(ServerWorld world, String id, int count) {
 		ItemStack splash = PotionContentsComponent.createStack(Items.SPLASH_POTION,
 				potion(world, id));

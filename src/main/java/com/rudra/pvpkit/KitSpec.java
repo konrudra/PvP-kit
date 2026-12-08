@@ -17,11 +17,11 @@ public final class KitSpec {
 	/** Cooldown between two /dockkit uses, in seconds. */
 	public static final int COOLDOWN_SECONDS = 10;
 
-	/** Dock the bot: 40 hearts of health. */
+	/** Dok the bot: 40 hearts of health. */
 	public static final float BOT_MAX_HEALTH = 80.0f;
-	/** Dock the bot: faster than a normal husk (0.23). */
+	/** Dok the bot: faster than a normal husk (0.23). */
 	public static final double BOT_MOVEMENT_SPEED = 0.35;
-	/** Dock the bot: hits harder than a normal husk. */
+	/** Dok the bot: hits harder than a normal husk. */
 	public static final double BOT_ATTACK_DAMAGE = 10.0;
 
 	public record Enchant(String id, int level) {
@@ -54,9 +54,12 @@ public final class KitSpec {
 					e("minecraft:power", 5), e("minecraft:infinity", 1),
 					e("minecraft:flame", 1), e("minecraft:punch", 2),
 					e("minecraft:unbreaking", 3))),
+			new Entry("minecraft:crossbow", 1, List.of(
+					e("minecraft:multishot", 1), e("minecraft:quick_charge", 3),
+					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
 			new Entry("minecraft:shield", 1, List.of(
 					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
-			// Elytra — for the PLAYER only. Dock never flies and never
+			// Elytra — for the PLAYER only. Dok never flies and never
 			// gets one (see DockBot.equipKit, which skips it).
 			new Entry("minecraft:elytra", 1, List.of(
 					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
@@ -81,6 +84,8 @@ public final class KitSpec {
 			new Entry("minecraft:wind_charge", 64),
 			new Entry("minecraft:cooked_beef", 64),
 			new Entry("minecraft:arrow", 64),
+			new Entry("minecraft:cobweb", 16),
+			new Entry("minecraft:experience_bottle", 16),
 			new Entry("minecraft:cobblestone", 64),
 			new Entry("minecraft:water_bucket", 1));
 
