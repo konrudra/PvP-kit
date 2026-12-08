@@ -1,6 +1,7 @@
 package com.rudra.pvpkit;
 
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -103,7 +104,7 @@ public final class DockTest {
 		check(DockCooldown.secondsLeft(1000, 11000) == 0, "0s left after cooldown");
 
 		// Bot stats.
-		check(KitSpec.BOT_MAX_HEALTH == 80.0f, "Dok has 80 HP (40 hearts)");
+		check(KitSpec.BOT_MAX_HEALTH == 20.0f, "Dok has 20 HP (10 hearts, normal player health)");
 		check(KitSpec.BOT_MOVEMENT_SPEED > 0.23, "Dok is faster than a husk");
 		check(KitSpec.BOT_ATTACK_DAMAGE > 5.0, "Dok hits harder than a husk");
 		check(DockBot.BOT_NAME.equals("Dok"), "bot is named Dok");
@@ -120,11 +121,13 @@ public final class DockTest {
 		check(DockBrain.shouldPearl(25.0, 10000, 0), "pearl when far away");
 		check(!DockBrain.shouldPearl(10.0, 10000, 0), "no pearl when close");
 		check(!DockBrain.shouldPearl(25.0, 12000, 10000), "pearl on cooldown");
-		check(DockBrain.shouldHeal(20.0f, 80.0f, 20000, 0), "heal below 30% HP");
-		check(!DockBrain.shouldHeal(40.0f, 80.0f, 20000, 0), "no heal above 30% HP");
-		check(!DockBrain.shouldHeal(20.0f, 80.0f, 25000, 20000), "heal on cooldown");
-		check(DockBrain.shouldHoldTotem(5.0f, 80.0f), "totem below 10% HP");
-		check(!DockBrain.shouldHoldTotem(20.0f, 80.0f), "no totem above 10% HP");
+		check(DockBrain.shouldHeal(5.0f, 20.0f, 20000, 0), "heal below 30% HP");
+		check(!DockBrain.shouldHeal(10.0f, 20.0f, 20000, 0), "no heal above 30% HP");
+		check(!DockBrain.shouldHeal(5.0f, 20.0f, 25000, 20000), "heal on cooldown");
+		check(DockBrain.shouldHoldTotem(5.0f, 20.0f), "totem below 40% HP");
+		check(DockBrain.shouldHoldTotem(7.0f, 20.0f), "totem at 35% HP");
+		check(!DockBrain.shouldHoldTotem(8.0f, 20.0f), "no totem at exactly 40% HP");
+		check(!DockBrain.shouldHoldTotem(15.0f, 20.0f), "no totem above 40% HP");
 		check(DockBrain.strafeDirection(0) == 1, "strafe +1 at start");
 		check(DockBrain.strafeDirection(29) == 1, "strafe still +1 before flip");
 		check(DockBrain.strafeDirection(30) == -1, "strafe flips after 30 ticks");
@@ -174,7 +177,7 @@ public final class DockTest {
 		check(!DockBrain.shouldEatFood(20, false, 10000, 0), "no eat when full");
 		check(DockBrain.shouldSplashBuff(true, false, 40000, 0), "splash buff in fight");
 		check(!DockBrain.shouldSplashBuff(true, true, 40000, 0), "no buff when active");
-		check(DockBrain.shouldSplashHeal(20.0f, 80.0f, false, 40000, 0), "splash heal when hurt");
+		check(DockBrain.shouldSplashHeal(5.0f, 20.0f, false, 40000, 0), "splash heal when hurt");
 		check(DockBrain.shouldThrowXpBottle(0.2f, 30000, 0), "XP bottles when armour worn");
 		check(!DockBrain.shouldThrowXpBottle(0.5f, 30000, 0), "no XP bottles when armour fine");
 		check(DockBrain.shouldPlaceCobweb(5.0, true, 20000, 0), "cobweb on fleeing target");
@@ -206,6 +209,79 @@ public final class DockTest {
 		check(!DockBrain.shouldPickWanderTarget(50), "no wander pick before 100 ticks");
 		check(DockBrain.shouldBunnyHop(true, true, false), "bunny hop sprinting on ground");
 		check(!DockBrain.shouldBunnyHop(true, true, true), "no bunny hop mid-smash");
+
+		// Fix round 2: PvP modes, shield/totem automation, crystal/anchor gates.
+		check(DockPvpMode.parse("crystal") == DockPvpMode.Mode.CRYSTAL, "parse crystal mode");
+		check(DockPvpMode.parse("MACE") == DockPvpMode.Mode.MACE, "parse mace mode (case-insensitive)");
+		check(DockPvpMode.parse("all") == DockPvpMode.Mode.MIXED, "parse all as mixed");
+		check(DockPvpMode.parse("sword") == DockPvpMode.Mode.SWORD, "parse sword mode");
+		check(DockPvpMode.parse("axe") == DockPvpMode.Mode.AXE, "parse axe mode");
+		check(DockPvpMode.parse("anchor") == DockPvpMode.Mode.ANCHOR, "parse anchor mode");
+		check(DockPvpMode.parse("nope") == null, "unknown mode parses to null");
+		check(DockPvpMode.DEFAULT == DockPvpMode.Mode.MIXED, "default mode is mixed");
+		check(!DockPvpMode.displayName(DockPvpMode.Mode.CRYSTAL).isEmpty(), "mode display name");
+		check(!DockPvpMode.description(DockPvpMode.Mode.CRYSTAL).isEmpty(), "mode description");
+		check(DockPvpMode.usesCrystal(DockPvpMode.Mode.CRYSTAL), "crystal mode uses crystal");
+		check(DockPvpMode.usesCrystal(DockPvpMode.Mode.MIXED), "mixed mode uses crystal");
+		check(!DockPvpMode.usesCrystal(DockPvpMode.Mode.SWORD), "sword mode never uses crystal");
+		check(DockPvpMode.usesAnchor(DockPvpMode.Mode.ANCHOR), "anchor mode uses anchor");
+		check(!DockPvpMode.usesAnchor(DockPvpMode.Mode.MACE), "mace mode never uses anchor");
+		check(DockPvpMode.isSingleWeapon(DockPvpMode.Mode.SWORD), "sword is a single-weapon mode");
+		check(!DockPvpMode.isSingleWeapon(DockPvpMode.Mode.MIXED), "mixed is not single-weapon");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.SWORD, 2.0, false, false, false)
+				== DockBrain.Weapon.SWORD, "sword mode fights with the sword");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.SWORD, 20.0, false, false, false)
+				== DockBrain.Weapon.BOW, "sword mode bows at long range");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.AXE, 2.0, false, true, false)
+				== DockBrain.Weapon.AXE, "axe mode fights with the axe");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.MACE, 5.0, true, false, false)
+				== DockBrain.Weapon.MACE, "mace mode smashes when ready");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.MACE, 5.0, false, false, false)
+				== DockBrain.Weapon.SWORD, "mace mode follows up with the sword");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.MIXED, 20.0, false, false, true)
+				== DockBrain.Weapon.CROSSBOW, "mixed mode scores weapons");
+		check(DockBrain.shouldBlock(2.0, true, false, 20.0f, 20.0f), "block close + attack ready");
+		check(!DockBrain.shouldBlock(10.0, false, false, 20.0f, 20.0f), "no block far away, safe");
+		check(DockBrain.shouldBlock(10.0, false, true, 20.0f, 20.0f), "block on mace threat at any range");
+		check(DockBrain.shouldBlock(10.0, false, false, 5.0f, 20.0f), "block when low on HP");
+		check(DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 5.0, true, false, 20000, 0),
+				"crystal attempt in range, outside arena");
+		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 5.0, true, true, 20000, 0),
+				"no crystal inside the arena");
+		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.SWORD, 5.0, true, false, 20000, 0),
+				"no crystal in sword mode");
+		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 20.0, true, false, 20000, 0),
+				"no crystal out of range");
+		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 5.0, false, false, 20000, 0),
+				"no crystal when target is airborne");
+		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 5.0, true, false, 22000, 20000),
+				"crystal on cooldown");
+		check(DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.ANCHOR, 5.0, true, false,
+				20.0f, 20.0f, true, 20000, 0), "anchor attempt in range, overworld, healthy");
+		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.ANCHOR, 5.0, true, false,
+				5.0f, 20.0f, true, 20000, 0), "no anchor when low on HP");
+		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.ANCHOR, 5.0, true, false,
+				20.0f, 20.0f, false, 20000, 0), "no anchor outside the overworld");
+		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.ANCHOR, 5.0, true, true,
+				20.0f, 20.0f, true, 20000, 0), "no anchor inside the arena");
+		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.MACE, 5.0, true, false,
+				20.0f, 20.0f, true, 20000, 0), "no anchor in mace mode");
+		check(DockBrain.safeToDetonate(6.0), "safe to detonate at 6 blocks");
+		check(!DockBrain.safeToDetonate(3.0), "not safe to detonate at 3 blocks");
+		check(DockBrain.shouldRetreatFromBlast(3.0), "retreat from blast at 3 blocks");
+		check(!DockBrain.shouldRetreatFromBlast(6.0), "no retreat at 6 blocks");
+		check(countOfMode(DockPvpMode.Mode.CRYSTAL, "minecraft:obsidian") == 64,
+				"crystal kit has 64 obsidian");
+		check(countOfMode(DockPvpMode.Mode.CRYSTAL, "minecraft:end_crystal") == 64,
+				"crystal kit has 64 end crystals");
+		check(countOfMode(DockPvpMode.Mode.ANCHOR, "minecraft:respawn_anchor") == 16,
+				"anchor kit has 16 anchors");
+		check(countOfMode(DockPvpMode.Mode.ANCHOR, "minecraft:glowstone") == 64,
+				"anchor kit has 64 glowstone");
+		check(countOfMode(DockPvpMode.Mode.MIXED, "minecraft:obsidian") == 16,
+				"mixed kit carries some obsidian");
+		check(countOfRefill("minecraft:ender_pearl") == 64, "refill tops pearls to 64");
+		check(countOfRefill("minecraft:totem_of_undying") == 4, "refill tops totems to 4");
 		System.out.println("All " + checks + " Dok tests passed.");
 	}
 
@@ -220,6 +296,17 @@ public final class DockTest {
 
 	private static int countOfSplash(String potionId) {
 		return KitSpec.SPLASH_POTIONS.stream().filter(e -> e.itemId().equals(potionId))
+				.mapToInt(KitSpec.Entry::count).sum();
+	}
+
+	private static int countOfMode(DockPvpMode.Mode mode, String itemId) {
+		return KitSpec.MODE_KIT_EXTRAS.getOrDefault(mode, List.of()).stream()
+				.filter(e -> e.itemId().equals(itemId))
+				.mapToInt(KitSpec.Entry::count).sum();
+	}
+
+	private static int countOfRefill(String itemId) {
+		return KitSpec.REFILLABLE.stream().filter(e -> e.itemId().equals(itemId))
 				.mapToInt(KitSpec.Entry::count).sum();
 	}
 }
