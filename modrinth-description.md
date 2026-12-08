@@ -5,36 +5,52 @@ project. Source code: https://github.com/konrudra/PvP-kit
 
 ---
 
-# PvP BOT — PvP kit + Dock, the pro fighting bot
+# PvP BOT — PvP kit + Dok, the pro fighting bot
 
-**PvP BOT** by Rudra — the full enchanted netherite PvP kit and Dock,
+**PvP BOT** by Rudra — the full enchanted netherite PvP kit and Dok,
 a real fake-player fighting bot who fights like a pro. One JAR per
 Minecraft version — **16 versions: 1.21.1–1.21.11 and 26.1–26.3** —
 pick the file that matches your game version.
 
 ## v2.0.1 — fixed
 
-- **`/dock spawn` works now.** In v2.0.0 Dock never appeared: the
+- **`/dock spawn` works now.** In v2.0.0 Dok never appeared: the
   fake connection had no Netty channel, so vanilla's join code threw
-  a `NullPointerException` and the spawn aborted. Fixed — Dock
+  a `NullPointerException` and the spawn aborted. Fixed — Dok
   spawns, stays visible, and fights.
 - **The player is never automatic.** A hard guard in the bot's tick
-  means the AI can only ever act on Dock himself — never on the real
+  means the AI can only ever act on Dok himself — never on the real
   player. No auto pearl, no auto wind charge, no auto eat, no AI
-  driving your character at all. **100% of the automation is Dock's;
-  0% is yours.** Every item Dock uses is logged, so the game log
+  driving your character at all. **100% of the automation is Dok's;
+  0% is yours.** Every item Dok uses is logged, so the game log
   proves who used what.
-- Also: Dock teleports properly to his spawn spot, keepalive
+- Also: Dok teleports properly to his spawn spot, keepalive
   answering was added for 26.x (no more timeout disconnect), and
-  Dock jumps walls in his way instead of pushing into them.
+  Dok jumps walls in his way instead of pushing into them.
 - **All 16 versions** (1.21.1–1.21.11, 26.1, 26.1.1, 26.1.2, 26.2,
   26.3) with the fixes ported in — each JAR declares exactly its
   own game version and Fabric API, so Fabric never refuses to load
   it for a version mismatch.
-- **Arena resized to ~110×90** (from the reference photos): a much
-  bigger colosseum — 56×46 fighting floor, 5 tiers of red seating,
-  12 torch pillars, green gate banner, trading hall, protection
-  covering the whole arena.
+- **Arena rebuilt to ~110×90** (from the reference photos): a much
+  bigger colosseum — 56×46 sand fighting floor, 8 tiers of
+  alternating red/white seating, quartz-column facade with glowing
+  windows, red roof rim, torches, outside stairs, green gate banner,
+  trading hall moved outside the floor, protection covering the
+  whole arena.
+- **Mass spawn up to 50 bots** (`/dock spawn [1-50]`, staggered so
+  they don't all appear in one tick). Exactly ONE bot is named
+  **Dok** — the main one, with a shining gold name and glowing
+  outline; the rest get random names (and random skins when a skin
+  pool is configured).
+- **Dok fights properly now:** axe vs shields (shield-break),
+  sword/axe jump crits, bow with aim prediction, crossbow, revenge
+  targeting, smart navigation, retreat + real eating and healing,
+  splash potions, XP-bottle armour mending, cobwebs, bunny-hop,
+  wander when idle.
+- **Click-to-spawn:** after `/dock arena`, right-click the NPC
+  villager at the arena to spawn a bot — one per click. Plus
+  `/dock list` and `/dock speed`, and bots that come back after a
+  server restart.
 - **Commands are failure-proof now:** if a command ever fails, the
   player gets a clear message in chat saying what failed and why
   (instead of a generic "unexpected error"), and the reason is
@@ -48,14 +64,17 @@ pick the file that matches your game version.
   kit (enchantments kept, survives relog)
 - `/pvpkit custom` — load your saved custom kit (10s cooldown)
 - `/pvpkit default` — back to the standard netherite kit
-- `/dock spawn` — spawn 1 Dock bot
-- `/dock spawn 3` / `/dock spawn 4` — spawn 3 or 4 Dock bots at once
-  (1–5, max 5)
-- `/dock remove` — remove all living Dock bots
+- `/dock spawn` — spawn 1 bot (the main Dok)
+- `/dock spawn 3` / `/dock spawn 50` — spawn 3 or 50 bots at once
+  (1–50, max 50, staggered)
+- `/dock list` — list the living bots
+- `/dock speed [value]` — bot speed, 0.2–0.6 (default 0.35)
+- `/dock npc` — place the click-to-spawn NPC at the arena
+- `/dock remove` — remove all living bots
 - `/dock arena` — build the big Roman colosseum arena (110x90,
   protected, with a trading hall)
 - `/dock arena remove` — clear the last arena built
-- `/dock shop` — summon the shopkeepers: item shop + Diamond Dock
+- `/dock shop` — summon the shopkeepers: item shop + Diamond Dok
   (unlimited diamonds — 1 dirt = 64 diamonds, never runs out)
 - `/dock help` — list all commands in-game
 
@@ -64,37 +83,46 @@ Full command list and source code: https://github.com/konrudra/PvP-kit
 ## The kit
 
 Netherite sword (Sharpness V, Fire Aspect II), axe, mace (Density V,
-Wind Burst I), bow (Power V, Infinity, Flame), shield, elytra (player
-only), full netherite armour (Protection IV), 64 ender pearls, 64
-golden apples, 1 enchanted golden apple, 4 totems, 64 wind charges,
-64 steak, 64 arrows, 64 cobblestone, 1 water bucket, 9× Strength II,
-8× Speed II, 3× Instant Health II splash potions.
+Wind Burst I), bow (Power V, Infinity, Flame), crossbow (Multishot,
+Quick Charge III), shield, elytra (player only), full netherite
+armour (Protection IV), 64 ender pearls, 64 golden apples, 1
+enchanted golden apple, 4 totems, 64 wind charges, 64 steak, 64
+arrows, 64 cobblestone, 16 cobwebs, 16 XP bottles, 1 water bucket,
+9× Strength II, 8× Speed II, 3× Instant Health II splash potions.
 
-## Dock — the fighting bot
+## Dok — the fighting bot
 
-Dock is a real fake player (not a mob) with a skin — he wears the
-skin of the player who spawned him. He spawns fully equipped:
-armour worn, sword/mace/bow/axe in hand, shield in offhand (totem
-swaps in below 10% HP), pearls, apples, wind charges and potions in
-his inventory. He strafes, sprints, shoots his bow at range, ender
-pearls to close distance, heals with golden apples when low, blocks
-with his shield, and mace-smashes from a wind-charge jump — then
-lands and keeps fighting on the ground. **He never flies.** 80 HP,
-hits hard, drops his kit on death.
+Dok is a real fake player (not a mob) with a skin — exactly one bot
+is named **Dok** (shining gold name, glowing outline); other bots
+get random names, and random skins when a skin pool is configured
+(`config/pvpkit/skins.json`, pre-signed Mojang properties only — with
+an empty pool, bots copy the spawner's skin). He spawns fully
+equipped: armour worn, sword/mace/bow/axe/crossbow in hand, shield
+in offhand (totem swaps in below 10% HP), pearls, apples, wind
+charges and potions in his inventory. He strafes, sprints,
+bunny-hops, shoots his bow with aim prediction, uses the crossbow
+at range, picks the axe against shields, lands sword/axe jump
+crits, ender pearls to close distance, really eats and heals when
+low (retreating while he does), throws splash potions, blocks with
+his shield, raises it against mace attacks, and mace-smashes from
+a wind-charge jump — then lands and keeps fighting on the ground.
+**He never flies.** 80 HP, hits hard, drops his kit on death.
 
 ## Arena & shop
 
-`/dock arena` builds a big Roman colosseum: 110x90 oval dirt/stone
-floor (56x46 fighting floor), 6-high stone-brick walls with an
-oak-plank rim and 12 torch pillars, 5 tiers of red seating, an
-entrance gate with a green banner, centre/player/Dock/shop markers,
-and a small trading hall at the shop spot. Arena protection: nothing
-inside can be broken — no mining, no TNT, no creeper damage; only
-`/dock arena remove` clears it. `/dock shop`
+`/dock arena` builds a big Roman colosseum: 110x90 oval sand floor
+(56x46 fighting floor), 6-high stone-brick walls with a red-wool
+rim and 8 quartz torch pillars, 8 tiers of alternating red/white
+seating, a two-storey quartz facade with glowing windows and a red
+roof rim, an entrance gate with a green banner, outside stairs,
+centre/player/Dok/shop markers, and the trading hall moved outside
+the fighting floor. Arena protection: nothing inside can be broken
+— no mining, no TNT, no creeper damage; only `/dock arena remove`
+clears it. `/dock shop`
 summons both shopkeepers in the hall: the item shopkeeper sells
 every PvP item for diamonds (weapons incl. Loyalty and Channeling
 tridents, armour, totems, pearls, potions, rockets, buckets, blocks,
-food — always stocked), and Diamond Dock gives unlimited diamonds
+food — always stocked), and Diamond Dok gives unlimited diamonds
 (1 dirt = 64 diamonds, trade never runs out or locks).
 
 ## Versions
@@ -115,11 +143,11 @@ version** (a JAR only works on the version in its filename):
 | 1.21.9 | 21 | 0.20.1 | 0.134.1+1.21.9 | `pvpkit-2.0.1-1.21.9.jar` |
 | 1.21.10 | 21 | 0.20.1 | 0.138.4+1.21.10 | `pvpkit-2.0.1-1.21.10.jar` |
 | 1.21.11 | 21 | 0.20.1 | 0.141.7+1.21.11 | `pvpkit-2.0.1-1.21.11.jar` |
-| 26.1 | 25 | 0.19.5 | 0.145.1+26.1 | `pvpkit-2.0.1-26.1.jar` |
-| 26.1.1 | 25 | 0.19.5 | 0.145.4+26.1.1 | `pvpkit-2.0.1-26.1.1.jar` |
+| 26.1 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.jar` |
+| 26.1.1 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.1.jar` |
 | 26.1.2 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.2.jar` |
-| 26.2 | 25 | 0.19.5 | 0.161.1+26.2 | `pvpkit-2.0.1-26.2.jar` |
-| 26.3 | 25 | 0.19.5 | 0.169.0+26.3 | `pvpkit-2.0.1-26.3.jar` |
+| 26.2 | 25 | 0.20.1 | 0.161.1+26.2 | `pvpkit-2.0.1-26.2.jar` |
+| 26.3 | 25 | 0.20.1 | 0.169.0+26.3 | `pvpkit-2.0.1-26.3.jar` |
 
 1.21.x needs Java 21, 26.x needs Java 25. Requires Fabric API.
 Server-side mod — install on the server or in singleplayer, clients
@@ -129,7 +157,9 @@ cracked and premium players.
 ## Honest notes
 
 v2.0.1 fixes the v2.0.0 spawn failure and adds the hard guard that
-keeps all automation on Dock. **Tested in-game by the author —
-fully working.** Dock appears in the tab list (fake-player side
-effect). His skin is copied from the spawner; a server-side mod
-cannot serve an arbitrary skin PNG.
+keeps all automation on the bots. **Tested in-game by the author —
+fully working.** Dok appears in the tab list (fake-player side
+effect). Random skins need pre-signed Mojang texture properties in
+`config/pvpkit/skins.json`; with an empty pool, bots copy the
+spawner's skin — a server-side mod cannot serve an arbitrary skin
+PNG. Unit tests: 201/201 per version (204/204 for 26.3).
