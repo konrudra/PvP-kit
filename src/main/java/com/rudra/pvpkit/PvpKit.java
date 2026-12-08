@@ -85,6 +85,11 @@ public final class PvpKit {
 			return;
 		}
 		DockMod.KIT_COOLDOWNS.put(uuid, now);
+		giveNow(player);
+	}
+
+	/** Give the kit with no cooldown check (used by the respawn auto-restore). */
+	public static void giveNow(ServerPlayerEntity player) {
 		ServerWorld world = player.getServerWorld();
 		int given = 0;
 		for (ItemStack stack : build(world)) {
