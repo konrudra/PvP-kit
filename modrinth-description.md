@@ -96,8 +96,4 @@ cracked and premium players.
 
 ## Honest notes
 
-v2.0.1 fixes the v2.0.0 spawn failure and adds the hard guard that
-keeps all automation on Dock — but it is not yet tested in-game on a
-live server, so test in singleplayer first. Dock appears in the tab
-list (fake-player side effect). His skin is copied from the spawner;
-a server-side mod cannot serve an arbitrary skin PNG.
+v2.0.1 fixes the v2.0.0 spawn failure and adds the hard guard that keeps all automation on Dock. **Tested in-game by the author — fully working.** Dock appears in the tab list (fake-player side effect). His skin is copied from the spawner; a server-side mod cannot serve an arbitrary skin PNG.
