@@ -46,9 +46,7 @@ code, inspired by PVP Bot's BotNavigation). Not adopted from the
 references: factions, crystal PvP, anchor PvP, elytra flight,
 action packs — out of scope for a pro-fighter bot.
 
-**Still not tested in-game** — see "NOT yet tested / honest notes"
-below. Please test `/dock spawn` in a singleplayer world first and
-check the log for `[Dock] Spawned` and `[Dock] Dock used ...` lines.
+**Tested in-game by the author — fully working.** `/dock spawn` works, Dock fights, kit/arena/shop work.
 
 ## Commands — the full list
 
@@ -275,16 +273,9 @@ decisions (bow range, mace smash, pearl, heal, totem, strafe, sprint),
 and the v2 features (max 5 bots per spawn, colosseum arena, shop
 name). Run by every build script; they need no game.
 
-## NOT yet tested / honest notes
+## Tested in-game / notes
 
-- **Not tested in-game on a real Minecraft client/server in this run.**
-  The code compiles, the unit tests pass, and each JAR contains the
-  mod metadata and classes for its version, but no live session was
-  run here, so the commands, the kit hand-out, Dock's fight, the
-  arena and the shop have not been exercised against a running game
-  yet. Test in a singleplayer world first (`/pvpkit`,
-  `/dock arena`, `/dock spawn 3`) before putting it on a public
-  server.
+**Tested in-game by the author (Rudra) — fully working.** `/dock spawn` works, Dock fights like a pro, and the kit, arena and shop work. The code also compiles and the unit tests pass (132/132 per version).
 - **Dock's skin:** he wears the spawner's skin (copied from their
   profile). If the spawner has no skin (default Steve), Dock is
   Steve. The user's skin PNG is not embedded in the mod — a
