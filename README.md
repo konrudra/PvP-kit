@@ -2,8 +2,8 @@
 
 ![PvP BOT](logo.png)
 
-A Minecraft **Fabric** mod by Rudra — built for **1.21.1, 1.21.11
-and 26.1.2** (one JAR per version). The mod is called **PvP BOT**
+A Minecraft **Fabric** mod by Rudra — built for **16 Minecraft
+versions, 1.21.1–1.21.11 and 26.1–26.3** (one JAR per version). The mod is called **PvP BOT**
 (mod id `pvpkit`,
 kept unchanged so existing commands still work) and the AI fighting
 bot inside it is named **Dock** (D O K). This is v2 — it replaces the
@@ -46,7 +46,36 @@ code, inspired by PVP Bot's BotNavigation). Not adopted from the
 references: factions, crystal PvP, anchor PvP, elytra flight,
 action packs — out of scope for a pro-fighter bot.
 
-**Tested in-game by the author — fully working.** `/dock spawn` works, Dock fights, kit/arena/shop work.
+**Tested in-game by the author — fully working.** `/dock spawn`
+works, Dock fights, kit/arena/shop work.
+
+**v2.0.1 now covers all 16 versions** (1.21.1–1.21.11, 26.1,
+26.1.1, 26.1.2, 26.2, 26.3) — the spawn fix, hard guard, custom
+kit, shop, arena and all commands are ported to every version, each
+with its own JAR that declares exactly its own game version and
+Fabric API, so Fabric never refuses to load it for a version
+mismatch. **1.21.5 needed its own tree** (`src-1215`): in 1.21.5
+`NetworkState` moved to `net.minecraft.network.state`, the
+inventory `selectedSlot` field became private (use
+`getSelectedSlot()`/`setSelectedSlot()`), and `VillagerData` takes
+`RegistryEntry` villager type/profession. **26.2/26.3** use the new
+coloured-block API (`Blocks.WOOL.red()` etc. — per-colour fields
+like `Blocks.RED_WOOL` no longer exist there), so 26.2 has its own
+tree (`src-262`).
+
+**Arena resized to ~110×90** (from the reference photos the author
+sent): the colosseum is now much bigger than the old 68×52 — a
+56×46 fighting floor, 5 tiers of red seating, 12 torch pillars,
+green gate banner, oak-plank rim ring, and the same trading hall;
+arena protection covers the whole enlarged bounds.
+
+**Commands are failure-proof now.** Every command handler is
+wrapped so a bug can never again show up as Brigadier's generic
+"unexpected error": if anything throws, the player gets a clear
+red chat message naming what failed and why, and the full stack
+trace goes into `latest.log`. A corrupt saved custom-kit line is
+skipped (with a warning) instead of failing the whole
+`/pvpkit custom`.
 
 ## Commands — the full list
 
@@ -59,7 +88,7 @@ action packs — out of scope for a pro-fighter bot.
 | `/dock spawn` | Spawn 1 Dock bot |
 | `/dock spawn 3` / `/dock spawn 4` | Spawn 3 or 4 Dock bots at once (1–5, max 5) |
 | `/dock remove` | Remove **all** living Dock bots |
-| `/dock arena` | Build the big Roman colosseum arena (68×52, protected) with a trading hall |
+| `/dock arena` | Build the big Roman colosseum arena (110×90, protected) with a trading hall |
 | `/dock arena remove` | Clear the last arena built in this session |
 | `/dock shop` | Summon the shopkeepers — item shop + Diamond Dock (unlimited diamonds) |
 | `/dock help` (or just `/dock`) | List all commands in-game |
@@ -144,13 +173,16 @@ bot.
 Builds a **big Roman colosseum** (king-practice arena) centred on
 you — not a plain square:
 
-- **Wide oval floor, 68×52 blocks** (half-length 34, half-width 26),
-  dirt/stone checker floor, flat and even
+- **Wide oval floor, 110×90 blocks total** (fighting floor 56×46,
+  half-length 28, half-width 23), dirt/stone checker floor, flat
+  and even
 - **Stone-brick walls, 6 blocks high**, with an oak-plank rim on top
-  and 8 oak-log pillars with torches — no roof
-- **3 tiers of raised red-wool spectator seating** on solid
-  stone-brick steps around the outside of the wall
-- **Entrance gate** on the +X side, oak gate posts, 3 blocks wide
+  and 12 oak-log pillars with torches — no roof
+- **5 tiers of raised red-wool spectator seating** on solid
+  stone-brick steps around the outside of the wall, with an
+  oak-plank rim ring at the outer edge
+- **Entrance gate** on the +X side, oak gate posts, 3 blocks wide,
+  with a green-wool banner above it
 - **Same blocks as the reference images:** stone bricks, red wool /
   red concrete seating, oak wood trim, torches and glowstone — no
   obsidian-only look, no cobblestone
@@ -203,8 +235,21 @@ version). Pick the JAR that matches your game version:
 | Minecraft | Java | Fabric Loader | Fabric API (latest release) | PvP BOT jar |
 |---|---|---|---|---|
 | 1.21.1 | 21 | 0.20.1 | 0.116.19+1.21.1 | `pvpkit-2.0.1-1.21.1.jar` |
+| 1.21.2 | 21 | 0.20.1 | 0.106.1+1.21.2 | `pvpkit-2.0.1-1.21.2.jar` |
+| 1.21.3 | 21 | 0.20.1 | 0.114.1+1.21.3 | `pvpkit-2.0.1-1.21.3.jar` |
+| 1.21.4 | 21 | 0.20.1 | 0.119.4+1.21.4 | `pvpkit-2.0.1-1.21.4.jar` |
+| 1.21.5 | 21 | 0.20.1 | 0.128.2+1.21.5 | `pvpkit-2.0.1-1.21.5.jar` |
+| 1.21.6 | 21 | 0.20.1 | 0.128.2+1.21.6 | `pvpkit-2.0.1-1.21.6.jar` |
+| 1.21.7 | 21 | 0.20.1 | 0.129.0+1.21.7 | `pvpkit-2.0.1-1.21.7.jar` |
+| 1.21.8 | 21 | 0.20.1 | 0.136.1+1.21.8 | `pvpkit-2.0.1-1.21.8.jar` |
+| 1.21.9 | 21 | 0.20.1 | 0.134.1+1.21.9 | `pvpkit-2.0.1-1.21.9.jar` |
+| 1.21.10 | 21 | 0.20.1 | 0.138.4+1.21.10 | `pvpkit-2.0.1-1.21.10.jar` |
 | 1.21.11 | 21 | 0.20.1 | 0.141.7+1.21.11 | `pvpkit-2.0.1-1.21.11.jar` |
+| 26.1 | 25 | 0.19.5 | 0.145.1+26.1 | `pvpkit-2.0.1-26.1.jar` |
+| 26.1.1 | 25 | 0.19.5 | 0.145.4+26.1.1 | `pvpkit-2.0.1-26.1.1.jar` |
 | 26.1.2 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.2.jar` |
+| 26.2 | 25 | 0.19.5 | 0.161.1+26.2 | `pvpkit-2.0.1-26.2.jar` |
+| 26.3 | 25 | 0.19.5 | 0.169.0+26.3 | `pvpkit-2.0.1-26.3.jar` |
 
 Full install steps and the 4 common Fabric errors are in
 **[FABRIC-SETUP.md](FABRIC-SETUP.md)** — read it before installing.
@@ -212,7 +257,8 @@ Full install steps and the 4 common Fabric errors are in
 - **1.21.x builds:** Yarn mappings, Java 21, Fabric Loader 0.20.1,
   Fabric API for that version.
 - **26.x builds:** the game is unobfuscated — Mojang names directly,
-  Java 25, Fabric Loader 0.20.1, no Yarn, no intermediary, no remap.
+  Java 25, Fabric Loader 0.19.5 (0.20.1 for 26.1.2), no Yarn, no
+  intermediary, no remap.
 - **Requires Fabric API** (the version matching your game) in the
   `mods` folder alongside this mod.
 - **NOT all versions in one JAR.** Do not list any single JAR as
@@ -242,8 +288,9 @@ different project, not this mod.
 per-version table (Java, Loader 0.20.1, exact Fabric API file) and
 the fix for every common Fabric error.
 
-1. Install Fabric Loader **0.20.1** for your Minecraft version (see
-   the table above) with the right Java (21 for 1.21.x, 25 for 26.x).
+1. Install Fabric Loader for your Minecraft version (see the table
+   above — 0.20.1 for 1.21.x and 26.1.2, 0.19.5 for 26.1, 26.1.1,
+   26.2 and 26.3) with the right Java (21 for 1.21.x, 25 for 26.x).
 2. Put `pvpkit-2.0.1-<your version>.jar` **and** the matching Fabric
    API into the `mods` folder.
 3. Launch (singleplayer or a Fabric server). The log should say:
@@ -275,7 +322,10 @@ name). Run by every build script; they need no game.
 
 ## Tested in-game / notes
 
-**Tested in-game by the author (Rudra) — fully working.** `/dock spawn` works, Dock fights like a pro, and the kit, arena and shop work. The code also compiles and the unit tests pass (132/132 per version).
+- **Tested in-game by the author (Rudra) — fully working.**
+  `/dock spawn` works, Dock fights like a pro, and the kit,
+  arena and shop work. The code also compiles and the unit tests
+  pass (134/134 per version; 137/137 for 26.3).
 - **Dock's skin:** he wears the spawner's skin (copied from their
   profile). If the spawner has no skin (default Steve), Dock is
   Steve. The user's skin PNG is not embedded in the mod — a
