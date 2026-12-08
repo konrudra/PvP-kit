@@ -14,6 +14,18 @@ pick the file that matches your game version.
 
 ## v2.0.1 — fixed
 
+- **Fight fix (round 2) — bots fight now, they don't circle you.**
+  Five bugs found and fixed: Dok's attack cooldown never advanced
+  (so he never attacked), a mace smash could lock him out of combat
+  forever, a potion splash shoved the sword out of the hotbar, he
+  moved sideways instead of pressing in, and the crit-jump gate
+  burned the attack cooldown. New: **`/dock mode`** — crystal,
+  mace, sword, axe, anchor, mixed — each with its own kit and
+  tactics. Dok's health is now normal **20 HP (10 hearts)**.
+  **Your inventory restores itself:** respawn with the same kit
+  after death, and kit items refill while you fight in the arena.
+  Crystal and anchor only work outside the protected arena — inside
+  it Dok fights melee instead.
 - **`/dock spawn` works now.** In v2.0.0 Dok never appeared: the
   fake connection had no Netty channel, so vanilla's join code threw
   a `NullPointerException` and the spawn aborted. Fixed — Dok
@@ -67,6 +79,8 @@ pick the file that matches your game version.
 - `/dock spawn` — spawn 1 bot (the main Dok)
 - `/dock spawn 3` / `/dock spawn 50` — spawn 3 or 50 bots at once
   (1–50, max 50, staggered)
+- `/dock mode [name]` — PvP mode: mixed, sword, axe, mace, crystal,
+  anchor (no arg lists modes)
 - `/dock list` — list the living bots
 - `/dock speed [value]` — bot speed, 0.2–0.6 (default 0.35)
 - `/dock npc` — place the click-to-spawn NPC at the arena
@@ -98,15 +112,17 @@ get random names, and random skins when a skin pool is configured
 (`config/pvpkit/skins.json`, pre-signed Mojang properties only — with
 an empty pool, bots copy the spawner's skin). He spawns fully
 equipped: armour worn, sword/mace/bow/axe/crossbow in hand, shield
-in offhand (totem swaps in below 10% HP), pearls, apples, wind
-charges and potions in his inventory. He strafes, sprints,
-bunny-hops, shoots his bow with aim prediction, uses the crossbow
+in offhand (totem swaps in below 40% HP / 8 HP), pearls, apples, wind
+charges and potions in his inventory. He strafes while attacking,
+sprints, bunny-hops, shoots his bow with aim prediction, uses the crossbow
 at range, picks the axe against shields, lands sword/axe jump
 crits, ender pearls to close distance, really eats and heals when
 low (retreating while he does), throws splash potions, blocks with
-his shield, raises it against mace attacks, and mace-smashes from
+his shield (timed against incoming attacks and mace threats), raises it against mace attacks, and mace-smashes from
 a wind-charge jump — then lands and keeps fighting on the ground.
-**He never flies.** 80 HP, hits hard, drops his kit on death.
+**He never flies.** 20 HP (normal player health, same as you), hits hard, drops his kit on death.
+
+**PvP modes — `/dock mode <name>`:** `mixed` (default, best weapon per situation), `sword`, `axe`, `mace`, `crystal` (obsidian + end crystals, detonated from a safe distance), `anchor` (respawn anchors + glowstone). Crystal and anchor only work outside the protected arena — inside it Dok fights melee instead. **Your inventory restores itself:** die and you respawn with the same kit automatically, and kit items refill while you fight in the arena.
 
 ## Arena & shop
 
@@ -156,10 +172,11 @@ cracked and premium players.
 
 ## Honest notes
 
-v2.0.1 fixes the v2.0.0 spawn failure and adds the hard guard that
-keeps all automation on the bots. **Tested in-game by the author —
-fully working.** Dok appears in the tab list (fake-player side
+v2.0.1 fixes the v2.0.0 spawn failure, adds the hard guard that
+keeps all automation on the bots, and fixes the fight (round 2).
+**Not tested in-game by the assistant — please test on 26.1.2 with
+only the 26.1.2 jar.** Dok appears in the tab list (fake-player side
 effect). Random skins need pre-signed Mojang texture properties in
 `config/pvpkit/skins.json`; with an empty pool, bots copy the
 spawner's skin — a server-side mod cannot serve an arbitrary skin
-PNG. Unit tests: 201/201 per version (204/204 for 26.3).
+PNG. Unit tests: 252/252 per version (255/255 for 26.3).

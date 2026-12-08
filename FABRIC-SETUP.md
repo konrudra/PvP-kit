@@ -86,6 +86,13 @@ matches your game version exactly.
   charges, shield blocks, potions, real eating and healing, retreat
   when hurt — ground fight only, never flies. **You** never act
   automatically: 100% of the automation belongs to the bots.
+  **Dok has 20 HP (10 hearts — normal player health, same as you).**
+- `/dock mode [name]` — PvP mode: `mixed` (default, best weapon per
+  situation), `sword`, `axe`, `mace`, `crystal` (obsidian + end
+  crystals, detonated from a safe distance), `anchor` (respawn
+  anchors + glowstone). Crystal and anchor only work outside the
+  protected arena — inside it Dok fights melee instead. No arg
+  lists the modes and shows the current one.
 - `/dock list` — list the living bots. `/dock speed <0.2–0.6>` —
   change how fast the bots move (default 0.35).
 - Click-to-spawn: after `/dock arena`, an NPC villager ("Click to

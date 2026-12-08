@@ -90,6 +90,7 @@ skipped (with a warning) instead of failing the whole
 | `/pvpkit default` | Back to the standard netherite kit |
 | `/dock spawn` | Spawn 1 bot — the main **Dok** (shining gold name) |
 | `/dock spawn 3` / `/dock spawn 50` | Spawn 3 or 50 bots at once (1–50, max 50, staggered) — first is Dok, the rest get random names |
+| `/dock mode [name]` | PvP mode: `mixed` (default), `sword`, `axe`, `mace`, `crystal`, `anchor` — no arg lists the modes |
 | `/dock list` | List the living bots |
 | `/dock speed [value]` | Bot speed, 0.2–0.6 (default 0.35) |
 | `/dock npc` | Place the click-to-spawn NPC at the arena (right-click him to spawn a bot) |
@@ -183,9 +184,27 @@ immediately, no empty hands, no unequipped gear:**
   wind-charge jump + smash, exactly the way a normal player does it.
   The elytra in the kit is for the player only.
 
-**Stats (same as v1):** 80 HP (40 hearts), movement speed 0.35,
-attack damage 10. He drops his equipped kit when killed (100% drop
-chance).
+**Stats:** 20 HP (10 hearts — normal player health, same as you),
+movement speed 0.35, attack damage 10. He drops his equipped kit
+when killed (100% drop chance).
+
+**PvP modes — `/dock mode <name>`:** pick how Dok fights. `mixed`
+(default) scores every weapon and picks the best one per situation.
+`sword` fights sword combos with W-tap and jump crits (bow only to
+pressure a far target). `axe` fights axe combos and breaks shields.
+`mace` smashes from a wind-charge jump, then follows up with the
+sword. `crystal` places obsidian + end crystals and detonates them
+from a safe distance (retreats before the blast, re-places, repeats).
+`anchor` places and charges respawn anchors with glowstone, then
+detonates after retreating. Crystal and anchor only work **outside**
+the protected arena — a blast would crater the arena floor, so
+inside the arena Dok fights melee instead and tells you why.
+
+**Your inventory restores itself:** die and you respawn with the
+same kit automatically — no need to re-run `/pvpkit`. And while
+you fight in/near the arena, consumed kit items (pearls, apples,
+potions, totems…) refill automatically, so practice never stops.
+Outside the arena your own inventory is never touched.
 
 **Multi-spawn:** `/dock spawn 3` or `/dock spawn 50` spawns that many
 bots at once (max 50 per command, staggered 2 per tick so they don't
