@@ -36,7 +36,7 @@ public final class DockTest {
 		check(items.contains("minecraft:netherite_axe"), "kit has netherite axe");
 		check(items.contains("minecraft:mace"), "kit has mace");
 		check(items.contains("minecraft:bow"), "kit has bow");
-		check(!items.contains("minecraft:crossbow"), "kit has no crossbow (removed in v1.0.0 update)");
+		check(items.contains("minecraft:crossbow"), "kit has crossbow");
 		check(items.contains("minecraft:shield"), "kit has shield");
 		check(items.contains("minecraft:netherite_helmet"), "kit has helmet");
 		check(items.contains("minecraft:netherite_chestplate"), "kit has chestplate");
@@ -103,12 +103,110 @@ public final class DockTest {
 		check(DockCooldown.secondsLeft(1000, 11000) == 0, "0s left after cooldown");
 
 		// Bot stats.
-		check(KitSpec.BOT_MAX_HEALTH == 80.0f, "Dock has 80 HP (40 hearts)");
-		check(KitSpec.BOT_MOVEMENT_SPEED > 0.23, "Dock is faster than a husk");
-		check(KitSpec.BOT_ATTACK_DAMAGE > 5.0, "Dock hits harder than a husk");
-		check(DockBot.BOT_NAME.equals("Dock"), "bot is named Dock");
+		check(KitSpec.BOT_MAX_HEALTH == 80.0f, "Dok has 80 HP (40 hearts)");
+		check(KitSpec.BOT_MOVEMENT_SPEED > 0.23, "Dok is faster than a husk");
+		check(KitSpec.BOT_ATTACK_DAMAGE > 5.0, "Dok hits harder than a husk");
+		check(DockBot.BOT_NAME.equals("Dok"), "bot is named Dok");
 
-		System.out.println("All " + checks + " Dock tests passed.");
+		// DockBrain — pro fight decisions (v2).
+		check(DockBrain.chooseWeapon(20.0, true) == DockBrain.Weapon.BOW, "bow at long range");
+		check(DockBrain.chooseWeapon(5.0, true) == DockBrain.Weapon.MACE, "mace when smash ready");
+		check(DockBrain.chooseWeapon(5.0, false) == DockBrain.Weapon.SWORD, "sword up close, no smash");
+		check(DockBrain.chooseWeapon(2.0, false) == DockBrain.Weapon.SWORD, "sword in melee range");
+		check(DockBrain.shouldSmash(5.0, true, 10000, 0), "smash when in range and on ground");
+		check(!DockBrain.shouldSmash(5.0, false, 10000, 0), "no smash mid-air");
+		check(!DockBrain.shouldSmash(20.0, true, 10000, 0), "no smash out of range");
+		check(!DockBrain.shouldSmash(5.0, true, 12000, 10000), "smash on cooldown");
+		check(DockBrain.shouldPearl(25.0, 10000, 0), "pearl when far away");
+		check(!DockBrain.shouldPearl(10.0, 10000, 0), "no pearl when close");
+		check(!DockBrain.shouldPearl(25.0, 12000, 10000), "pearl on cooldown");
+		check(DockBrain.shouldHeal(20.0f, 80.0f, 20000, 0), "heal below 30% HP");
+		check(!DockBrain.shouldHeal(40.0f, 80.0f, 20000, 0), "no heal above 30% HP");
+		check(!DockBrain.shouldHeal(20.0f, 80.0f, 25000, 20000), "heal on cooldown");
+		check(DockBrain.shouldHoldTotem(5.0f, 80.0f), "totem below 10% HP");
+		check(!DockBrain.shouldHoldTotem(20.0f, 80.0f), "no totem above 10% HP");
+		check(DockBrain.strafeDirection(0) == 1, "strafe +1 at start");
+		check(DockBrain.strafeDirection(29) == 1, "strafe still +1 before flip");
+		check(DockBrain.strafeDirection(30) == -1, "strafe flips after 30 ticks");
+		check(DockBrain.strafeDirection(60) == 1, "strafe flips back after 60 ticks");
+		check(DockBrain.shouldSprint(10.0), "sprint to close a gap");
+		check(!DockBrain.shouldSprint(3.0), "no sprint in melee range");
+
+		// v2 features: multi-spawn cap, colosseum arena, diamond shop.
+		check(DockCommands.MAX_SPAWN == 50, "max 50 bots per /dock spawn");
+		check(DockArena.FLOOR_RX == 28, "arena floor 28 half-length");
+		check(DockArena.FLOOR_RZ == 23, "arena floor 23 half-width");
+		check(DockArena.WALL_HEIGHT == 6, "arena wall 6 high");
+		check(DockArena.SEAT_TIERS == 8, "arena has 8 seating tiers");
+		check(DockArena.OUTER_RX == 55, "arena outer 55 half-length");
+		check(DockArena.OUTER_RZ == 45, "arena outer 45 half-width");
+		check(DockShop.SHOP_NAME.equals("Dok Shop"), "shopkeeper named Dok Shop");
+		check(countOf("minecraft:elytra") == 1, "elytra in kit (player only, Dok never flies)");
+
+
+		// v2.0.1 rebuild: mass spawn 50, new arena, fight brain v3.
+		check(DockCommands.MAX_SPAWN == 50, "max 50 bots per /dock spawn");
+		check(DockBot.MAX_BOTS == 50, "max 50 living bots");
+		check(DockBot.SPAWNS_PER_TICK == 2, "spawn stagger 2 per tick");
+		check(items.contains("minecraft:crossbow"), "kit has crossbow");
+		check(countOf("minecraft:cobweb") == 16, "kit has 16 cobwebs");
+		check(countOf("minecraft:experience_bottle") == 16, "kit has 16 XP bottles");
+		check(DockArena.SEAT_BAND == 0.12, "arena seat band 0.12");
+		check(DockArena.PROT_RX == 66, "arena protection 66 half-length");
+		check(DockArena.PROT_RZ == 53, "arena protection 53 half-width");
+		check(DockArena.ARENA_TOP == 14, "arena protection 14 high");
+		check(DockArena.PILLARS == 8, "arena has 8 torch pillars");
+		check(DockBrain.chooseWeapon(3.0, false, true, false) == DockBrain.Weapon.AXE, "axe vs blocking target");
+		check(DockBrain.chooseWeapon(20.0, false, false, true) == DockBrain.Weapon.CROSSBOW, "crossbow charged at range");
+		check(DockBrain.chooseWeapon(20.0, false, false, false) == DockBrain.Weapon.BOW, "bow at range, crossbow not ready");
+		check(DockBrain.chooseWeapon(5.0, false, false, false) == DockBrain.Weapon.SWORD, "sword in melee band");
+		check(DockBrain.chooseWeaponScored(3.0, false, true) == DockBrain.Weapon.AXE, "scored axe wins vs blocker");
+		check(DockBrain.scoreWeapon(DockBrain.Weapon.AXE, 3.0, false, true) == 100.0, "axe scores 100 vs blocker");
+		check(DockBrain.shouldUseCrossbow(20.0), "crossbow beyond 10 blocks");
+		check(!DockBrain.shouldUseCrossbow(5.0), "no crossbow in melee band");
+		check(DockBrain.shouldJumpCrit(3.0, true, 10000, 0), "jump crit in melee range");
+		check(!DockBrain.shouldJumpCrit(3.0, false, 10000, 0), "no jump crit mid-air");
+		check(DockBrain.jumpCritWindowOpen(3, true), "crit window open while falling");
+		check(!DockBrain.jumpCritWindowOpen(7, true), "crit window closed after 6 ticks");
+		check(!DockBrain.jumpCritWindowOpen(3, false), "crit window needs falling");
+		check(DockBrain.shouldEatFood(10, false, 10000, 0), "eat when hungry");
+		check(!DockBrain.shouldEatFood(10, true, 10000, 0), "no eat mid-smash");
+		check(!DockBrain.shouldEatFood(20, false, 10000, 0), "no eat when full");
+		check(DockBrain.shouldSplashBuff(true, false, 40000, 0), "splash buff in fight");
+		check(!DockBrain.shouldSplashBuff(true, true, 40000, 0), "no buff when active");
+		check(DockBrain.shouldSplashHeal(20.0f, 80.0f, false, 40000, 0), "splash heal when hurt");
+		check(DockBrain.shouldThrowXpBottle(0.2f, 30000, 0), "XP bottles when armour worn");
+		check(!DockBrain.shouldThrowXpBottle(0.5f, 30000, 0), "no XP bottles when armour fine");
+		check(DockBrain.shouldPlaceCobweb(5.0, true, 20000, 0), "cobweb on fleeing target");
+		check(!DockBrain.shouldPlaceCobweb(10.0, true, 20000, 0), "no cobweb out of range");
+		check(DockBrain.targetScore(10.0, true) > DockBrain.targetScore(2.0, false), "revenge beats distance");
+		check(DockBrain.shouldRetarget(false, 5.0), "retarget when target dead");
+		check(DockBrain.shouldRetarget(true, 60.0), "retarget when target out of range");
+		check(!DockBrain.shouldRetarget(true, 5.0), "keep live close target");
+		check(Math.abs(DockBrain.leadTicks(30.0) - 10.0) < 0.001, "arrow lead 30 blocks = 10 ticks");
+		double[] predicted = DockBrain.predictPosition(0, 0, 0, 1, 0, 2, 10);
+		check(predicted[0] == 10.0 && predicted[2] == 20.0, "predicted position leads velocity");
+		check(DockBrain.isStuck(0.05, 25), "stuck when barely moved");
+		check(!DockBrain.isStuck(1.0, 25), "not stuck when moving");
+		check(DockBrain.shouldSwimUp(true), "swim up in water");
+		check(DockBrain.shouldEscapeCobweb(true, 25), "escape cobweb when stuck");
+		check(Math.abs(DockBrain.turnYaw(0, 90, 25) - 25.0) < 0.001, "turn steps at most 25 degrees");
+		check(Math.abs(DockBrain.normaliseAngle(270) - (-90.0)) < 0.001, "angle normalised to [-180,180)");
+		check(Math.abs(DockBrain.yawTo(0, 0, 0, 1) - 0.0) < 0.001, "yaw south is 0");
+		check(DockBrain.shouldBlockMace(true, true, false), "block when mace falling");
+		check(!DockBrain.shouldBlockMace(false, true, false), "no block without mace");
+		check(DockBrain.targetIsBlocking(true), "target blocking detected");
+		check(!DockBrain.shouldMiss(0.5), "miss chance 0 never misses");
+		check(!DockBrain.shouldMistake(0.5), "mistake chance 0 never mistakes");
+		check(DockBrain.shouldShieldBreak(0.3), "shield break rolls under 0.4");
+		check(!DockBrain.shouldShieldBreak(0.5), "shield break fails over 0.4");
+		check(DockBrain.isValidSpeed(0.35), "default speed valid");
+		check(!DockBrain.isValidSpeed(0.9), "speed above 0.6 invalid");
+		check(DockBrain.shouldPickWanderTarget(120), "pick wander target after 100 ticks");
+		check(!DockBrain.shouldPickWanderTarget(50), "no wander pick before 100 ticks");
+		check(DockBrain.shouldBunnyHop(true, true, false), "bunny hop sprinting on ground");
+		check(!DockBrain.shouldBunnyHop(true, true, true), "no bunny hop mid-smash");
+		System.out.println("All " + checks + " Dok tests passed.");
 	}
 
 	private static boolean hasEnchant(KitSpec.Entry e, String id, int level) {
