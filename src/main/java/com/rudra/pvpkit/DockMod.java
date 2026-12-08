@@ -40,6 +40,9 @@ public class DockMod implements ModInitializer {
 		CommandRegistrationCallback.EVENT.register(
 				(dispatcher, registryAccess, environment) -> DockCommands.register(dispatcher));
 		ServerTickEvents.END_SERVER_TICK.register(DockBot::onServerTick);
+		// Player inventory auto-restore: death snapshots, respawn
+		// restore, and the in-arena kit refill (see DockRestore).
+		DockRestore.register();
 		// Bot persistence: restore the living-bot list shortly after
 		// the server starts (DockBot retries if the world is not ready).
 		ServerLifecycleEvents.SERVER_STARTED.register(DockBot::scheduleRestore);
