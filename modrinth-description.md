@@ -9,23 +9,28 @@ project. Source code: https://github.com/konrudra/PvP-kit
 
 **PvP BOT** by Rudra — the full enchanted netherite PvP kit and Dok,
 a real fake-player fighting bot who fights like a pro. One JAR per
-Minecraft version — **16 versions: 1.21.1–1.21.11 and 26.1–26.3** —
-pick the file that matches your game version.
+Minecraft version — **5 versions: 1.21.1, 1.21.11, 26.1.2, 26.3
+and 26.4** — pick the file that matches your game version.
 
 ## v2.0.1 — fixed
 
-- **Fight fix (round 2) — bots fight now, they don't circle you.**
+- **Fight fixes — bots fight now, they don't circle you.**
   Five bugs found and fixed: Dok's attack cooldown never advanced
   (so he never attacked), a mace smash could lock him out of combat
   forever, a potion splash shoved the sword out of the hotbar, he
   moved sideways instead of pressing in, and the crit-jump gate
   burned the attack cooldown. New: **`/dock mode`** — crystal,
   mace, sword, axe, anchor, mixed — each with its own kit and
-  tactics. Dok's health is now normal **20 HP (10 hearts)**.
+  tactics. All six modes are fixed in code: mace smashes now land
+  through a dedicated hit path, the axe holds steady, and
+  crystal/anchor check an 8-block safety margin and warn in chat
+  when too close. Dok's health is now normal **20 HP (10 hearts)**.
   **Your inventory restores itself:** respawn with the same kit
   after death, and kit items refill while you fight in the arena.
-  Crystal and anchor only work outside the protected arena — inside
-  it Dok fights melee instead.
+  Restored items stay inside your inventory only — nothing ever
+  drops on the floor from you, not even when you die, and anything
+  that does drop despawns instantly. Crystal and anchor only work
+  outside the protected arena — inside it Dok fights melee instead.
 - **`/dock spawn` works now.** In v2.0.0 Dok never appeared: the
   fake connection had no Netty channel, so vanilla's join code threw
   a `NullPointerException` and the spawn aborted. Fixed — Dok
@@ -39,16 +44,18 @@ pick the file that matches your game version.
 - Also: Dok teleports properly to his spawn spot, keepalive
   answering was added for 26.x (no more timeout disconnect), and
   Dok jumps walls in his way instead of pushing into them.
-- **All 16 versions** (1.21.1–1.21.11, 26.1, 26.1.1, 26.1.2, 26.2,
-  26.3) with the fixes ported in — each JAR declares exactly its
-  own game version and Fabric API, so Fabric never refuses to load
-  it for a version mismatch.
-- **Arena rebuilt to ~110×90** (from the reference photos): a much
-  bigger colosseum — 56×46 sand fighting floor, 8 tiers of
-  alternating red/white seating, quartz-column facade with glowing
-  windows, red roof rim, torches, outside stairs, green gate banner,
-  trading hall moved outside the floor, protection covering the
-  whole arena.
+- **5 versions** (1.21.1, 1.21.11, 26.1.2, 26.3, 26.4) with the
+  fixes ported in — each JAR declares exactly its own game version
+  and Fabric API, so Fabric never refuses to load it for a version
+  mismatch.
+- **Arena rebuilt as a pure-circle stadium:** fighting floor radius
+  30 (60 across), outer edge radius 60 (120 across), 12 seating
+  tiers with the top tier at floorY+13, stepped quartz roof at
+  levels 16–19 with a circular sunlight opening (oculus) radius 14
+  (28 across), gate on the +X side, stairs on the −X side with 12
+  steps, trading hall outside the floor, and protection covering
+  the whole arena — nothing in it can break, and it is saved to
+  `config/pvpkit/arena.json` and restored on restart.
 - **Mass spawn up to 50 bots** (`/dock spawn [1-50]`, staggered so
   they don't all appear in one tick). Exactly ONE bot is named
   **Dok** — the main one, with a shining gold name and glowing
@@ -57,8 +64,13 @@ pick the file that matches your game version.
 - **Dok fights properly now:** axe vs shields (shield-break),
   sword/axe jump crits, bow with aim prediction, crossbow, revenge
   targeting, smart navigation, retreat + real eating and healing,
-  splash potions, XP-bottle armour mending, cobwebs, bunny-hop,
-  wander when idle.
+  splash potions, XP-bottle armour mending, human-like movement
+  (smooth turning, reaction delay, time-boxed strafing, W-tap,
+  sprint and walk, normal vanilla-height jump, no floating), no
+  auto-teleport — he throws a real ender pearl instead — and no
+  cobwebs from Dok, ever. Potions are already active before the
+  fight: Strength II + Speed II for 3 minutes and Fire Resistance
+  I for 5 minutes on Dok, refreshed before they run out.
 - **Click-to-spawn:** after `/dock arena`, right-click the NPC
   villager at the arena to spawn a bot — one per click. Plus
   `/dock list` and `/dock speed`, and bots that come back after a
@@ -85,8 +97,9 @@ pick the file that matches your game version.
 - `/dock speed [value]` — bot speed, 0.2–0.6 (default 0.35)
 - `/dock npc` — place the click-to-spawn NPC at the arena
 - `/dock remove` — remove all living bots
-- `/dock arena` — build the big Roman colosseum arena (110x90,
-  protected, with a trading hall)
+- `/dock arena` — build the pure-circle stadium arena (radius 60,
+  12 tiers, roof with sunlight opening, unbreakable, with a
+  trading hall)
 - `/dock arena remove` — clear the last arena built
 - `/dock shop` — summon the shopkeepers: item shop + Diamond Dok
   (unlimited diamonds — 1 dirt = 64 diamonds, never runs out)
@@ -102,7 +115,8 @@ Quick Charge III), shield, elytra (player only), full netherite
 armour (Protection IV), 64 ender pearls, 64 golden apples, 1
 enchanted golden apple, 4 totems, 64 wind charges, 64 steak, 64
 arrows, 64 cobblestone, 16 cobwebs, 16 XP bottles, 1 water bucket,
-9× Strength II, 8× Speed II, 3× Instant Health II splash potions.
+1 firework rocket (player only, for elytra flight), 9× Strength II,
+8× Speed II, 3× Instant Health II splash potions.
 
 ## Dok — the fighting bot
 
@@ -114,27 +128,34 @@ an empty pool, bots copy the spawner's skin). He spawns fully
 equipped: armour worn, sword/mace/bow/axe/crossbow in hand, shield
 in offhand (totem swaps in below 40% HP / 8 HP), pearls, apples, wind
 charges and potions in his inventory. He strafes while attacking,
-sprints, bunny-hops, shoots his bow with aim prediction, uses the crossbow
-at range, picks the axe against shields, lands sword/axe jump
-crits, ender pearls to close distance, really eats and heals when
-low (retreating while he does), throws splash potions, blocks with
-his shield (timed against incoming attacks and mace threats), raises it against mace attacks, and mace-smashes from
-a wind-charge jump — then lands and keeps fighting on the ground.
-**He never flies.** 20 HP (normal player health, same as you), hits hard, drops his kit on death.
+sprints and walks, jumps at normal player height, shoots his bow
+with aim prediction, uses the crossbow at range, picks the axe
+against shields, lands sword/axe jump crits, throws a real ender
+pearl to close distance (never an auto-teleport), really eats and
+heals when low (retreating while he does), throws splash potions,
+blocks with his shield (timed against incoming attacks and mace
+threats), raises it against mace attacks, and mace-smashes from
+a wind-charge jump — then lands and keeps fighting on foot.
+**He never flies, never places a cobweb, and never floats.** 20 HP
+(normal player health, same as you), hits hard, drops his kit on
+death. Strength II + Speed II for 3 minutes and Fire Resistance I
+for 5 minutes are already active on him before the fight.
 
 **PvP modes — `/dock mode <name>`:** `mixed` (default, best weapon per situation), `sword`, `axe`, `mace`, `crystal` (obsidian + end crystals, detonated from a safe distance), `anchor` (respawn anchors + glowstone). Crystal and anchor only work outside the protected arena — inside it Dok fights melee instead. **Your inventory restores itself:** die and you respawn with the same kit automatically, and kit items refill while you fight in the arena.
 
 ## Arena & shop
 
-`/dock arena` builds a big Roman colosseum: 110x90 oval sand floor
-(56x46 fighting floor), 6-high stone-brick walls with a red-wool
-rim and 8 quartz torch pillars, 8 tiers of alternating red/white
-seating, a two-storey quartz facade with glowing windows and a red
-roof rim, an entrance gate with a green banner, outside stairs,
-centre/player/Dok/shop markers, and the trading hall moved outside
-the fighting floor. Arena protection: nothing inside can be broken
-— no mining, no TNT, no creeper damage; only `/dock arena remove`
-clears it. `/dock shop`
+`/dock arena` builds a pure-circle stadium: fighting floor radius
+30 (60 across), outer edge radius 60 (120 across), 12 seating
+tiers with the top tier at floorY+13, stepped quartz roof at
+levels 16–19 with a circular sunlight opening (oculus) radius 14
+(28 across), entrance gate on the +X side, outside stairs on the
+−X side with 12 steps, and the trading hall outside the fighting
+floor. Arena protection: nothing in the arena can be broken —
+floor, walls, tiers, roof and exterior are all unbreakable, no
+breaking or explosions, and the arena is saved to
+`config/pvpkit/arena.json` and restored on restart; only
+`/dock arena remove` clears it. `/dock shop`
 summons both shopkeepers in the hall: the item shopkeeper sells
 every PvP item for diamonds (weapons incl. Loyalty and Channeling
 tridents, armour, totems, pearls, potions, rockets, buckets, blocks,
@@ -149,21 +170,10 @@ version** (a JAR only works on the version in its filename):
 | Minecraft | Java | Fabric Loader | Fabric API | PvP BOT jar |
 |---|---|---|---|---|
 | 1.21.1 | 21 | 0.20.1 | 0.116.19+1.21.1 | `pvpkit-2.0.1-1.21.1.jar` |
-| 1.21.2 | 21 | 0.20.1 | 0.106.1+1.21.2 | `pvpkit-2.0.1-1.21.2.jar` |
-| 1.21.3 | 21 | 0.20.1 | 0.114.1+1.21.3 | `pvpkit-2.0.1-1.21.3.jar` |
-| 1.21.4 | 21 | 0.20.1 | 0.119.4+1.21.4 | `pvpkit-2.0.1-1.21.4.jar` |
-| 1.21.5 | 21 | 0.20.1 | 0.128.2+1.21.5 | `pvpkit-2.0.1-1.21.5.jar` |
-| 1.21.6 | 21 | 0.20.1 | 0.128.2+1.21.6 | `pvpkit-2.0.1-1.21.6.jar` |
-| 1.21.7 | 21 | 0.20.1 | 0.129.0+1.21.7 | `pvpkit-2.0.1-1.21.7.jar` |
-| 1.21.8 | 21 | 0.20.1 | 0.136.1+1.21.8 | `pvpkit-2.0.1-1.21.8.jar` |
-| 1.21.9 | 21 | 0.20.1 | 0.134.1+1.21.9 | `pvpkit-2.0.1-1.21.9.jar` |
-| 1.21.10 | 21 | 0.20.1 | 0.138.4+1.21.10 | `pvpkit-2.0.1-1.21.10.jar` |
 | 1.21.11 | 21 | 0.20.1 | 0.141.7+1.21.11 | `pvpkit-2.0.1-1.21.11.jar` |
-| 26.1 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.jar` |
-| 26.1.1 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.1.jar` |
 | 26.1.2 | 25 | 0.20.1 | 0.155.4+26.1.2 | `pvpkit-2.0.1-26.1.2.jar` |
-| 26.2 | 25 | 0.20.1 | 0.161.1+26.2 | `pvpkit-2.0.1-26.2.jar` |
 | 26.3 | 25 | 0.20.1 | 0.169.0+26.3 | `pvpkit-2.0.1-26.3.jar` |
+| 26.4 | 25 | 0.20.1 | 0.169.2+26.4 | `pvpkit-2.0.1-26.4.jar` |
 
 1.21.x needs Java 21, 26.x needs Java 25. Requires Fabric API.
 Server-side mod — install on the server or in singleplayer, clients
@@ -173,10 +183,11 @@ cracked and premium players.
 ## Honest notes
 
 v2.0.1 fixes the v2.0.0 spawn failure, adds the hard guard that
-keeps all automation on the bots, and fixes the fight (round 2).
-**Not tested in-game by the assistant — please test on 26.1.2 with
-only the 26.1.2 jar.** Dok appears in the tab list (fake-player side
+keeps all automation on the bots, and fixes the fight.
+**Not tested in-game by the author yet — please test with the jar
+for your version and report issues on GitHub.** Dok appears in the
+tab list (fake-player side
 effect). Random skins need pre-signed Mojang texture properties in
 `config/pvpkit/skins.json`; with an empty pool, bots copy the
 spawner's skin — a server-side mod cannot serve an arbitrary skin
-PNG. Unit tests: 252/252 per version (255/255 for 26.3).
+PNG. Unit tests: 404/404 per version.
