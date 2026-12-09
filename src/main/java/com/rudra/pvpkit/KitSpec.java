@@ -88,13 +88,37 @@ public final class KitSpec {
 			new Entry("minecraft:cobweb", 16),
 			new Entry("minecraft:experience_bottle", 16),
 			new Entry("minecraft:cobblestone", 64),
-			new Entry("minecraft:water_bucket", 1));
+			new Entry("minecraft:water_bucket", 1),
+			// Crystal PvP practice (fix round 3 — the user asked for
+			// crystals, a spawner and obsidian in HIS inventory):
+			// end crystals for crystal PvP, obsidian to place them
+			// on, and one spawner. Bots inherit these through
+			// BOT_KIT (harmless — they already carry obsidian and
+			// crystals in crystal/mixed modes, and never place a
+			// spawner); the player kit is what the user asked for.
+			new Entry("minecraft:end_crystal", 16),
+			new Entry("minecraft:obsidian", 64),
+			new Entry("minecraft:spawner", 1));
 
 	/** Splash potions handed out with the kit (potion registry id, count). */
 	public static final List<Entry> SPLASH_POTIONS = List.of(
 			new Entry("minecraft:strong_strength", 9),
 			new Entry("minecraft:strong_swiftness", 8),
 			new Entry("minecraft:strong_healing", 3));
+
+	/**
+	 * Dok's kit: the player kit MINUS cobwebs (fix round 3 — the
+	 * user said Dok places cobwebs again and again, "woh cobweb
+	 * lagata hai bhai, cobweb mat lagaye, woh baar baar"; he must
+	 * NEVER have one to place). The kit spec is shared between the
+	 * player and Dok, so the split lives here: the player's kit
+	 * keeps its 16 cobwebs, Dok's kit has none. Built by
+	 * {@link PvpKit#buildBot} and used only by
+	 * {@link DockBot#equipKit} — the player never sees this list.
+	 */
+	public static final List<Entry> BOT_KIT = KIT.stream()
+			.filter(e -> !e.itemId().equals("minecraft:cobweb"))
+			.toList();
 
 	/**
 	 * Extra kit items per PvP mode (see {@link DockPvpMode}): the bot's

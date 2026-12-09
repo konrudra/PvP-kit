@@ -26,8 +26,12 @@ import net.minecraft.util.Identifier;
  *
  * <p>The kit contents come from {@link KitSpec} (pure data); this class
  * only translates ids into real items using the server's registries.
- * Items are added to the player's inventory and anything that does not
- * fit is dropped at the player's feet ({@code offerOrDrop}).</p>
+ * NEVER-DROP (fix round 3): items are added with
+ * {@code insertStack} only — anything that does not fit is simply
+ * not given, never dropped at the player's feet (the old
+ * {@code offerOrDrop} dropped the overflow when the inventory was
+ * full). Worn armour is only swapped when the old piece actually
+ * fits in the inventory, so it is never deleted either.</p>
  */
 public final class PvpKit {
 	private PvpKit() {
@@ -45,10 +49,20 @@ public final class PvpKit {
 				.orElseThrow(() -> new IllegalStateException("Unknown potion: " + id));
 	}
 
-	/** Build every kit stack (weapons, armour, consumables, potions). */
+	/** Build every kit stack (weapons, armour, consumables, potions) — the PLAYER kit. */
 	public static List<ItemStack> build(ServerWorld world) {
+		return buildFrom(world, KitSpec.KIT);
+	}
+
+	/** Build Dok's kit: the player kit MINUS cobwebs (fix round 3 — Dok must never have one to place). */
+	public static List<ItemStack> buildBot(ServerWorld world) {
+		return buildFrom(world, KitSpec.BOT_KIT);
+	}
+
+	/** Build kit stacks from one entry list (player kit or Dok's kit). */
+	private static List<ItemStack> buildFrom(ServerWorld world, List<KitSpec.Entry> entries) {
 		List<ItemStack> out = new ArrayList<>();
-		for (KitSpec.Entry entry : KitSpec.KIT) {
+		for (KitSpec.Entry entry : entries) {
 			Item item = Registries.ITEM.get(Identifier.of(entry.itemId()));
 			if (item == Items.AIR) {
 				DockMod.LOGGER.warn("[PvP Kit] Unknown kit item, skipped: {}", entry.itemId());
@@ -105,14 +119,31 @@ public final class PvpKit {
 			if (slot != null) {
 				ItemStack worn = player.getEquippedStack(slot);
 				if (!worn.isEmpty()) {
-					player.getInventory().offerOrDrop(worn);
+					// NEVER-DROP: only swap the armour if the worn
+					// piece actually fits in the inventory
+					// (insertStack returns false when it does not).
+					// Armour stacks are count 1, so this is all-or-
+					// nothing — if it does not fit, keep the old
+					// armour on and skip this piece (never delete
+					// the worn item, never drop it).
+					if (!player.getInventory().insertStack(worn)) {
+						continue;
+					}
 				}
 				player.equipStack(slot, stack);
 			} else {
-				player.getInventory().offerOrDrop(stack);
+				// NEVER-DROP: insertStack merges into partial stacks
+				// and free slots; whatever does not fit stays in the
+				// passed stack and is simply not given — nothing is
+				// ever spawned at the player's feet.
+				player.getInventory().insertStack(stack);
 			}
 			given++;
 		}
+		// One firework rocket (fix round 3): exactly 1, for the
+		// user's own elytra flight. Bots never get this — Dok's kit
+		// comes from buildBot(), never from giveNow().
+		giveFireworkIfMissing(player);
 		// Offhand totem: if the offhand is free, move one totem there.
 		if (player.getOffHandStack().isEmpty()) {
 			for (int i = 0; i < player.getInventory().size(); i++) {
@@ -128,5 +159,28 @@ public final class PvpKit {
 		player.sendMessage(Text.literal(
 				"§6§lPvP BOT §r§a— full enchanted netherite PvP kit received! (" + given + " stacks)"), false);
 		DockMod.LOGGER.info("[PvP Kit] Gave PvP kit to {}", player.getName().getString());
+	}
+
+	/**
+	 * Exactly ONE firework rocket for the user's own elytra flight
+	 * (fix round 3). Only if he does not already have one anywhere
+	 * in his inventory or offhand — never a stack, never refilled
+	 * (fireworks are NOT in {@link KitSpec#REFILLABLE}, so no refill
+	 * tops it up; DockRestore's player refill does not touch it
+	 * either). insertStack only: if his inventory is full it is
+	 * simply not given, never dropped. Dok never calls this — his
+	 * kit comes from {@link #buildBot}, which has no firework, and
+	 * he never flies.
+	 */
+	private static void giveFireworkIfMissing(ServerPlayerEntity player) {
+		for (int i = 0; i < player.getInventory().size(); i++) {
+			if (player.getInventory().getStack(i).isOf(Items.FIREWORK_ROCKET)) {
+				return;
+			}
+		}
+		if (player.getOffHandStack().isOf(Items.FIREWORK_ROCKET)) {
+			return;
+		}
+		player.getInventory().insertStack(new ItemStack(Items.FIREWORK_ROCKET, 1));
 	}
 }
