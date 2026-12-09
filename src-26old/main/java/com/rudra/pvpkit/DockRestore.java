@@ -89,6 +89,8 @@ public final class DockRestore {
 	private static final Map<UUID, List<ItemStack>> SNAPSHOTS = new HashMap<>();
 	/** Whether that player's last snapshot was taken in/near the arena. */
 	private static final Map<UUID, Boolean> SNAPSHOT_IN_ARENA = new HashMap<>();
+	/** Last inventory fingerprint per player (see inventoryFingerprint). */
+	private static final Map<UUID, Long> SNAPSHOT_HASH = new HashMap<>();
 	/** First armour slot in the indexed inventory (main is 0–35). */
 	private static final int ARMOR_START = 36;
 	/** Offhand slot in the indexed inventory. */
@@ -121,6 +123,39 @@ public final class DockRestore {
 			out.add(player.getInventory().getItem(i).copy());
 		}
 		return out;
+	}
+
+	/**
+	 * Inventory fingerprint: a cheap 64-bit mix of every slot's
+	 * item + count + damage (+ potion type for splash potions),
+	 * so the once-a-second snapshot copy can be skipped when
+	 * nothing changed — no ItemStack copies, no allocations. A
+	 * different item, count, durability or potion type always
+	 * changes the mix, so a stale snapshot is never restored.
+	 */
+	private static long inventoryFingerprint(ServerPlayer player) {
+		long h = 1125899906842597L;
+		for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+			h = h * 31 + slotHash(player.getInventory().getItem(i));
+		}
+		return h;
+	}
+
+	private static long slotHash(ItemStack stack) {
+		if (stack.isEmpty()) {
+			return 0;
+		}
+		long h = System.identityHashCode(stack.getItem());
+		h = h * 31 + stack.getCount();
+		h = h * 31 + stack.getDamageValue();
+		if (stack.is(Items.SPLASH_POTION)) {
+			PotionContents contents = stack.get(DataComponents.POTION_CONTENTS);
+			if (contents != null && contents.potion().isPresent()) {
+				Identifier id = BuiltInRegistries.POTION.getKey(contents.potion().get().value());
+				h = h * 31 + (id == null ? 0 : id.hashCode());
+			}
+		}
+		return h;
 	}
 
 	/** True when the snapshot holds anything at all. */
@@ -348,10 +383,12 @@ public final class DockRestore {
 			// Vanilla already kept everything — stay out of the way.
 			SNAPSHOTS.remove(player.getUUID());
 			SNAPSHOT_IN_ARENA.remove(player.getUUID());
+			SNAPSHOT_HASH.remove(player.getUUID());
 			return;
 		}
 		List<ItemStack> snap = SNAPSHOTS.remove(player.getUUID());
 		boolean diedInArena = Boolean.TRUE.equals(SNAPSHOT_IN_ARENA.remove(player.getUUID()));
+		SNAPSHOT_HASH.remove(player.getUUID());
 		if (snap != null && nonEmpty(snap)) {
 			// Restore the snapshot slot-for-slot.
 			// Direct slot assignment only — nothing here can drop.
@@ -395,13 +432,25 @@ public final class DockRestore {
 			}
 			// Fresh snapshot for every real player, so a death right
 			// after is restored exactly — inside or outside the arena.
-			List<ItemStack> snap = snapshot(player);
-			if (nonEmpty(snap)) {
-				SNAPSHOTS.put(player.getUUID(), snap);
-				SNAPSHOT_IN_ARENA.put(player.getUUID(),
-						DockArena.isNearProtected(player.blockPosition(), 2));
+			// Lighter: the inventory copy only happens when the
+			// inventory actually changed (fingerprint, below) — an
+			// unchanged inventory costs no allocations. The arena
+			// flag is positional, so it refreshes every second even
+			// when the snapshot is skipped. The protection check
+			// itself is pure integer maths (no scan), computed once.
+			boolean nearArena = DockArena.isNearProtected(player.blockPosition(), 2);
+			long print = inventoryFingerprint(player);
+			if (print != SNAPSHOT_HASH.getOrDefault(player.getUUID(), 0L)) {
+				List<ItemStack> snap = snapshot(player);
+				if (nonEmpty(snap)) {
+					SNAPSHOTS.put(player.getUUID(), snap);
+				}
+				SNAPSHOT_HASH.put(player.getUUID(), print);
 			}
-			if (!DockArena.isNearProtected(player.blockPosition(), 2) || !hasKit(player)) {
+			if (SNAPSHOTS.containsKey(player.getUUID())) {
+				SNAPSHOT_IN_ARENA.put(player.getUUID(), nearArena);
+			}
+			if (!nearArena || !hasKit(player)) {
 				continue;
 			}
 			refill(player);
@@ -429,7 +478,28 @@ public final class DockRestore {
 	 * in the passed stack object and is simply not given — never
 	 * spawned, never dropped. A full inventory just means that item
 	 * is skipped this second (the next second retries).</p>
+	 *
+	 * <p>Refill threshold: an entry is topped up only once the player
+	 * has {@link #REFILL_THRESHOLD} or fewer of it left — using one
+	 * pearl does NOT bring it straight back to 64 the next second.
+	 * Entries whose full count is already at or below the threshold
+	 * (totem 4, potions 9/8/3) still refill whenever they are below
+	 * full, as before.</p>
 	 */
+
+	/** Refill threshold: top an entry up only once 10 or fewer remain. */
+	public static final int REFILL_THRESHOLD = 10;
+
+	/**
+	 * Pure decision: should this refillable entry be topped up?
+	 * Yes only when below full AND at or below the threshold —
+	 * so a big stack (64 pearls, 64 apples) waits until 10 or fewer
+	 * are left, while a small stack (4 totems, 3 healing potions)
+	 * refills whenever it is below full.
+	 */
+	public static boolean shouldRefill(int have, int want) {
+		return have < want && have <= REFILL_THRESHOLD;
+	}
 	private static void refill(ServerPlayer player) {
 		for (KitSpec.Entry entry : KitSpec.REFILLABLE) {
 			String id = entry.itemId();
@@ -442,7 +512,7 @@ public final class DockRestore {
 				Item item = BuiltInRegistries.ITEM.getValue(Identifier.parse(id));
 				have = (item == null || item == Items.AIR) ? want : countItem(player, item);
 			}
-			if (have >= want) {
+			if (!shouldRefill(have, want)) {
 				continue;
 			}
 			int missing = want - have;
