@@ -170,6 +170,13 @@ public final class DockBot {
 		int lastTargetSwingTick = -100000;
 		/** Target's attack cooldown progress last tick (to spot a swing). */
 		float lastTargetCd = 1.0f;
+		/** Target cache: last re-scan tick + cached target (see cachedTarget). */
+		ServerPlayerEntity cachedTarget = null;
+		int cachedTargetTick = -1000;
+		/** Last tick the fight buffs were checked (once a second, not every tick). */
+		int lastBuffCheckTick = -1000;
+		/** Scratch array for the aim prediction (no per-tick allocation). */
+		final double[] aimScratch = new double[3];
 		/** Stuck detection anchor. */
 		Vec3d lastPos;
 		int lastPosTick = 0;
@@ -724,6 +731,33 @@ public final class DockBot {
 	 * Pick the target: nearest real (non-bot) player within 48 blocks,
 	 * preferring the last attacker (revenge, 30 s memory).
 	 */
+
+	/**
+	 * Target cache (lighter per-tick load): the full player-list
+	 * re-scan runs at most every 3 ticks per bot. A cached target is
+	 * only reused while it is still alive, still a real player, and
+	 * still within range — otherwise we rescan immediately. 3 ticks
+	 * (150 ms) sits inside the bot's normal 2–5 tick reaction delay,
+	 * so fights feel identical, while 50 bots stop re-scanning the
+	 * whole player list every single tick.
+	 */
+	private static ServerPlayerEntity cachedTarget(ServerPlayerEntity bot, BotState state, MinecraftServer server) {
+		if (bot.age - state.cachedTargetTick < 3) {
+			ServerPlayerEntity cached = state.cachedTarget;
+			if (cached == null) {
+				return null;
+			}
+			if (cached.isAlive() && !BOTS.containsKey(cached.getUuid())
+					&& bot.getPos().distanceTo(cached.getPos()) <= DockBrain.TARGET_RANGE) {
+				return cached;
+			}
+		}
+		ServerPlayerEntity target = chooseTarget(bot, state, server);
+		state.cachedTarget = target;
+		state.cachedTargetTick = bot.age;
+		return target;
+	}
+
 	private static ServerPlayerEntity chooseTarget(ServerPlayerEntity bot,
 			BotState state, MinecraftServer server) {
 		// Revenge memory: whoever hit Dok last is remembered.
@@ -981,8 +1015,13 @@ public final class DockBot {
 		// Keep the pre-applied fight buffs up (Strength II, Speed II,
 		// Fire Resistance) — re-applied well before expiry, whether
 		// or not Dok has a target right now.
-		refreshBuffs(bot, state);
-		ServerPlayerEntity target = chooseTarget(bot, state, server);
+		// Fight buffs last minutes and only refresh below 600 ticks
+		// remaining — checking once a second is plenty (was every tick).
+		if (bot.age - state.lastBuffCheckTick >= 20) {
+			state.lastBuffCheckTick = bot.age;
+			refreshBuffs(bot, state);
+		}
+		ServerPlayerEntity target = cachedTarget(bot, state, server);
 		if (target == null) {
 			// Nobody to fight: stand down, then wander a little.
 			// Clear the target so the next fight starts with a fresh
@@ -1017,10 +1056,10 @@ public final class DockBot {
 		// Aim with bow leading: predict where the target will be when
 		// the arrow arrives, and turn smoothly toward that point.
 		double lead = DockBrain.leadTicks(dist);
-		double[] predicted = DockBrain.predictPosition(
+		DockBrain.predictPosition(
 				targetPos.x, target.getEyePos().y, targetPos.z,
-				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead);
-		aimAt(bot, new Vec3d(predicted[0], predicted[1], predicted[2]));
+				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead, state.aimScratch);
+		aimAt(bot, new Vec3d(state.aimScratch[0], state.aimScratch[1], state.aimScratch[2]));
 
 		boolean targetBlocking = target.isBlocking();
 		boolean targetHoldingMace = target.getMainHandStack().isOf(Items.MACE);
@@ -1758,11 +1797,11 @@ public final class DockBot {
 			return false;
 		}
 		double lead = DockBrain.leadTicks(dist);
-		double[] predicted = DockBrain.predictPosition(
+		DockBrain.predictPosition(
 				target.getPos().x, target.getEyePos().y, target.getPos().z,
-				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead);
+				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead, state.aimScratch);
 		double aimUp = DockBrain.pearlAimUp(dist);
-		aimAt(bot, new Vec3d(predicted[0], predicted[1] + aimUp, predicted[2]));
+		aimAt(bot, new Vec3d(state.aimScratch[0], state.aimScratch[1] + aimUp, state.aimScratch[2]));
 		bot.getMainHandStack().use(bot.getServerWorld(), bot, Hand.MAIN_HAND);
 		DockMod.LOGGER.info("[Dok] {} threw an ender pearl at his target", state.name);
 		return true;

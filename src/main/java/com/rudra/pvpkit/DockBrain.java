@@ -587,7 +587,20 @@ public final class DockBrain {
 	 */
 	public static double[] predictPosition(double px, double py, double pz,
 			double vx, double vy, double vz, double ticks) {
-		return new double[] { px + vx * ticks, py + vy * ticks, pz + vz * ticks };
+		return predictPosition(px, py, pz, vx, vy, vz, ticks, new double[3]);
+	}
+
+	/**
+	 * Same prediction, written into a caller-owned scratch array so
+	 * the per-tick aim math allocates nothing (50 bots x 20 ticks
+	 * a second would otherwise throw away 1,000 arrays a second).
+	 */
+	public static double[] predictPosition(double px, double py, double pz,
+			double vx, double vy, double vz, double ticks, double[] out) {
+		out[0] = px + vx * ticks;
+		out[1] = py + vy * ticks;
+		out[2] = pz + vz * ticks;
+		return out;
 	}
 
 	// ---- Navigation ------------------------------------------------------------
