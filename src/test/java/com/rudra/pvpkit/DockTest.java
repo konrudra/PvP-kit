@@ -220,6 +220,11 @@ public final class DockTest {
 		check(Math.abs(DockBrain.leadTicks(30.0) - 10.0) < 0.001, "arrow lead 30 blocks = 10 ticks");
 		double[] predicted = DockBrain.predictPosition(0, 0, 0, 1, 0, 2, 10);
 		check(predicted[0] == 10.0 && predicted[2] == 20.0, "predicted position leads velocity");
+		double[] scratch = new double[3];
+		double[] reused = DockBrain.predictPosition(0, 0, 0, 1, 0, 2, 10, scratch);
+		check(reused == scratch, "prediction writes into the caller's scratch array");
+		check(scratch[0] == 10.0 && scratch[2] == 20.0, "scratch prediction leads velocity");
+		check(scratch[1] == 0.0, "scratch prediction keeps y with no vertical velocity");
 		check(DockBrain.isStuck(0.05, 25), "stuck when barely moved");
 		check(!DockBrain.isStuck(1.0, 25), "not stuck when moving");
 		check(DockBrain.shouldSwimUp(true), "swim up in water");
