@@ -183,6 +183,8 @@ immediately, no empty hands, no unequipped gear:**
 - **No cobwebs:** he never places a cobweb
 - **No auto-spawn:** bots never appear on their own — not on server start, not in a fresh world. Bots spawn only when you tell them to: `/dock spawn`, `/dock npc`, or right-clicking the spawn NPC.
 - **Only bots act on their own:** Dok eats, uses items, places blocks and fights by himself — your character never does anything by itself. You click only when you click, eat only when you eat, and switch armour only when you switch it. (Your kit still restores itself when you die and refills in the arena, as before.)
+- **Refill waits until 10 are left:** in the arena your kit items (ender pearls, enchanted golden apples, arrows, wind charges…) no longer top up the moment you use one — they refill only once 10 or fewer remain. Death restore is unchanged: you still respawn with the full kit.
+- **Lighter on your game:** the bots do less work every tick (target re-checks, buff checks and inventory snapshots are throttled or cached), so the mod costs less performance with many bots out. This is lighter load, not a crash fix — the crash cause still needs a crash report.
 - **Targeting with revenge:** he remembers who hit him last and
   retargets when his target dies or gets out of range
 - **Shield block** between swings; **critical hits** on the way down
@@ -368,7 +370,7 @@ shop name). Run by every build script; they need no game.
 
 - **Not tested in-game by the author yet** — please test and report
   issues on GitHub. The code compiles and the unit tests pass
-  (409/409 per version).
+  (423/423 per version).
 - **Dok's skin:** with an empty skin pool he wears the spawner's skin
   (copied from their profile). If the spawner has no skin (default
   Steve), Dok is Steve. Random skins need pre-signed Mojang texture

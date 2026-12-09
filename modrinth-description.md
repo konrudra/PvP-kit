@@ -83,6 +83,8 @@ and 26.4** — pick the file that matches your game version.
 
 - **No auto-spawn:** bots never appear on their own — not on server start, not in a fresh world. Bots spawn only when you tell them to: `/dock spawn`, `/dock npc`, or right-clicking the spawn NPC.
 - **Only bots act on their own:** Dok eats, uses items, places blocks and fights by himself — your character never does anything by itself. You click only when you click, eat only when you eat, and switch armour only when you switch it. (Your kit still restores itself when you die and refills in the arena, as before.)
+- **Refill waits until 10 are left:** in the arena your kit items (ender pearls, enchanted golden apples, arrows, wind charges…) no longer top up the moment you use one — they refill only once 10 or fewer remain. Death restore is unchanged: you still respawn with the full kit.
+- **Lighter on your game:** the bots do less work every tick (target re-checks, buff checks and inventory snapshots are throttled or cached), so the mod costs less performance with many bots out. This is lighter load, not a crash fix — the crash cause still needs a crash report.
 
 ## Commands
 
@@ -195,4 +197,4 @@ tab list (fake-player side
 effect). Random skins need pre-signed Mojang texture properties in
 `config/pvpkit/skins.json`; with an empty pool, bots copy the
 spawner's skin — a server-side mod cannot serve an arbitrary skin
-PNG. Unit tests: 409/409 per version.
+PNG. Unit tests: 423/423 per version.
