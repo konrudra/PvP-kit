@@ -91,9 +91,11 @@ public class DockMod implements ModInitializer {
 		// Player inventory auto-restore: death snapshots, respawn
 		// restore, and the in-arena kit refill (see DockRestore).
 		DockRestore.register();
-		// Bot persistence: restore the living-bot list shortly after
-		// the server starts (DockBot retries if the world is not ready).
-		ServerLifecycleEvents.SERVER_STARTED.register(DockBot::scheduleRestore);
+		// NO auto-spawn: bots NEVER come back on server start. The old
+		// bot persistence (config/pvpkit/bots.json + scheduleRestore)
+		// resurrected bots in every fresh world, so it was removed —
+		// bots spawn ONLY on the user's command (/dock spawn, /dock npc,
+		// or right-clicking the spawn NPC).
 		// Arena protection survives a restart too: the arena location
 		// is saved to config/pvpkit/arena.json on build and reloaded
 		// here, so the stadium is protected again as soon as the
