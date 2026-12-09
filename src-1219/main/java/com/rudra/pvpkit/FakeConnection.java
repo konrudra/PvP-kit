@@ -15,11 +15,11 @@ import net.minecraft.network.packet.Packet;
 import net.minecraft.text.Text;
 
 /**
- * A network connection that goes nowhere, for Dock the fake player.
+ * A network connection that goes nowhere, for Dok the fake player.
  *
  * <p>A {@code ServerPlayerEntity} needs a {@code ClientConnection} so the
  * server can register him in the player list (tab list, entity tracking,
- * chunk sending). Dock has no real client, so every packet the server
+ * chunk sending). Dok has no real client, so every packet the server
  * tries to send him is silently dropped here, and the connection always
  * reports itself as open so the server never kicks him for disconnecting.
  * This is the same trick the Carpet mod uses for its fake players.</p>
@@ -41,9 +41,9 @@ public final class FakeConnection extends ClientConnection {
 	 * no Netty channel: {@code channel} is null until a real client
 	 * connects (it is only set in {@code channelActive}). Calling the
 	 * vanilla method therefore throws a NullPointerException inside
-	 * {@code PlayerManager.onPlayerConnect}, the join aborts before Dock
+	 * {@code PlayerManager.onPlayerConnect}, the join aborts before Dok
 	 * is added to the player list, and {@code /dock spawn} fails with
-	 * Dock never appearing. That was the v2.0.0 spawn bug on every
+	 * Dok never appearing. That was the v2.0.0 spawn bug on every
 	 * version. This override does exactly the same side/phase validation
 	 * and listener bookkeeping as vanilla, minus the channel write, and
 	 * keeps the listener in {@link #listener} so {@link #getPacketListener()}
@@ -77,10 +77,10 @@ public final class FakeConnection extends ClientConnection {
 	public void send(Packet<?> packet) {
 		// The server kicks a player whose keepalive goes unanswered
 		// (~30s: ServerCommonNetworkHandler waits for the keepalive
-		// reply, then disconnects with "disconnect.timeout"). Dock has
+		// reply, then disconnects with "disconnect.timeout"). Dok has
 		// no client, so answer here: feed the keepalive straight back
 		// into the network handler. Without this, /dock spawn works and
-		// then Dock vanishes after ~30 seconds.
+		// then Dok vanishes after ~30 seconds.
 		if (packet instanceof KeepAliveS2CPacket keepAlive) {
 			PacketListener listener = getPacketListener();
 			if (listener instanceof ServerCommonNetworkHandler handler) {
@@ -117,7 +117,7 @@ public final class FakeConnection extends ClientConnection {
 
 	@Override
 	public void disconnect(Text reason) {
-		// Dock never disconnects on his own.
+		// Dok never disconnects on his own.
 	}
 
 	@Override
