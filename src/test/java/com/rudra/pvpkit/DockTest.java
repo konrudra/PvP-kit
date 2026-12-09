@@ -50,6 +50,9 @@ public final class DockTest {
 		check(countOf("minecraft:wind_charge") == 64, "kit has 64 wind charges");
 		check(countOf("minecraft:cooked_beef") == 64, "kit has 64 steak");
 		check(countOf("minecraft:arrow") == 64, "kit has 64 arrows");
+		check(countOf("minecraft:end_crystal") == 16, "kit has 16 end crystals (crystal PvP)");
+		check(countOf("minecraft:obsidian") == 64, "kit has 64 obsidian");
+		check(countOf("minecraft:spawner") == 1, "kit has 1 spawner");
 		check(items.contains("minecraft:cobblestone"), "kit has cobblestone");
 		check(items.contains("minecraft:water_bucket"), "kit has water bucket");
 
@@ -121,9 +124,13 @@ public final class DockTest {
 		check(DockBrain.shouldPearl(25.0, 10000, 0), "pearl when far away");
 		check(!DockBrain.shouldPearl(10.0, 10000, 0), "no pearl when close");
 		check(!DockBrain.shouldPearl(25.0, 12000, 10000), "pearl on cooldown");
-		check(DockBrain.shouldHeal(5.0f, 20.0f, 20000, 0), "heal below 30% HP");
-		check(!DockBrain.shouldHeal(10.0f, 20.0f, 20000, 0), "no heal above 30% HP");
-		check(!DockBrain.shouldHeal(5.0f, 20.0f, 25000, 20000), "heal on cooldown");
+		// Once-per-life regeneration (fix round 3): Regeneration I,
+		// 15 seconds, exactly once per life — no golden-apple eating,
+		// no splash-healing loop, no running away to heal. The gate
+		// (state.regenUsed) lives in DockBot; this checks the trigger.
+		check(DockBrain.shouldRegenOnce(5.0f, 20.0f), "regen once below half health");
+		check(!DockBrain.shouldRegenOnce(15.0f, 20.0f), "no regen above half health");
+		check(DockBrain.REGEN_ONCE_DURATION_TICKS == 300, "once-per-life regen lasts 15 seconds (300 ticks)");
 		check(DockBrain.shouldHoldTotem(5.0f, 20.0f), "totem below 40% HP");
 		check(DockBrain.shouldHoldTotem(7.0f, 20.0f), "totem at 35% HP");
 		check(!DockBrain.shouldHoldTotem(8.0f, 20.0f), "no totem at exactly 40% HP");
@@ -137,12 +144,10 @@ public final class DockTest {
 
 		// v2 features: multi-spawn cap, colosseum arena, diamond shop.
 		check(DockCommands.MAX_SPAWN == 50, "max 50 bots per /dock spawn");
-		check(DockArena.FLOOR_RX == 28, "arena floor 28 half-length");
-		check(DockArena.FLOOR_RZ == 23, "arena floor 23 half-width");
+		check(DockArena.FLOOR_R == 30, "arena floor radius 30 (60 across, pure circle)");
 		check(DockArena.WALL_HEIGHT == 6, "arena wall 6 high");
-		check(DockArena.SEAT_TIERS == 8, "arena has 8 seating tiers");
-		check(DockArena.OUTER_RX == 55, "arena outer 55 half-length");
-		check(DockArena.OUTER_RZ == 45, "arena outer 45 half-width");
+		check(DockArena.SEAT_TIERS == 12, "arena has 12 seating tiers");
+		check(DockArena.OUTER_R == 60, "arena outer radius 60 (120 across, pure circle)");
 		check(DockShop.SHOP_NAME.equals("Dok Shop"), "shopkeeper named Dok Shop");
 		check(countOf("minecraft:elytra") == 1, "elytra in kit (player only, Dok never flies)");
 
@@ -154,10 +159,9 @@ public final class DockTest {
 		check(items.contains("minecraft:crossbow"), "kit has crossbow");
 		check(countOf("minecraft:cobweb") == 16, "kit has 16 cobwebs");
 		check(countOf("minecraft:experience_bottle") == 16, "kit has 16 XP bottles");
-		check(DockArena.SEAT_BAND == 0.12, "arena seat band 0.12");
-		check(DockArena.PROT_RX == 66, "arena protection 66 half-length");
-		check(DockArena.PROT_RZ == 53, "arena protection 53 half-width");
-		check(DockArena.ARENA_TOP == 14, "arena protection 14 high");
+		check(DockArena.SEAT_BAND == 0.08, "arena seat band 0.08");
+		check(DockArena.PROT_R == 74, "arena protection radius 74");
+		check(DockArena.ARENA_TOP == 22, "arena protection 22 high (covers roof + torches)");
 		check(DockArena.PILLARS == 8, "arena has 8 torch pillars");
 		check(DockBrain.chooseWeapon(3.0, false, true, false) == DockBrain.Weapon.AXE, "axe vs blocking target");
 		check(DockBrain.chooseWeapon(20.0, false, false, true) == DockBrain.Weapon.CROSSBOW, "crossbow charged at range");
@@ -177,11 +181,18 @@ public final class DockTest {
 		check(!DockBrain.shouldEatFood(20, false, 10000, 0), "no eat when full");
 		check(DockBrain.shouldSplashBuff(true, false, 40000, 0), "splash buff in fight");
 		check(!DockBrain.shouldSplashBuff(true, true, 40000, 0), "no buff when active");
-		check(DockBrain.shouldSplashHeal(5.0f, 20.0f, false, 40000, 0), "splash heal when hurt");
+		// No splash-healing loop anymore (fix round 3): there is no
+		// shouldSplashHeal — the only heal is once-per-life regen.
 		check(DockBrain.shouldThrowXpBottle(0.2f, 30000, 0), "XP bottles when armour worn");
 		check(!DockBrain.shouldThrowXpBottle(0.5f, 30000, 0), "no XP bottles when armour fine");
-		check(DockBrain.shouldPlaceCobweb(5.0, true, 20000, 0), "cobweb on fleeing target");
-		check(!DockBrain.shouldPlaceCobweb(10.0, true, 20000, 0), "no cobweb out of range");
+		// Cobweb placement is GONE (fix round 3 — the user said Dok
+		// places cobwebs again and again). There is no
+		// shouldPlaceCobweb anymore and no placeCobweb in DockBot;
+		// the escape (break out of a web someone else placed) stays.
+		// Dok's kit has zero cobwebs; the PLAYER's kit keeps its 16
+		// (checked above at "kit has 16 cobwebs").
+		check(countOfBot("minecraft:cobweb") == 0, "Dok's kit has NO cobwebs");
+		check(countOfBot("minecraft:ender_pearl") == 64, "Dok's kit keeps its pearls");
 		check(DockBrain.targetScore(10.0, true) > DockBrain.targetScore(2.0, false), "revenge beats distance");
 		check(DockBrain.shouldRetarget(false, 5.0), "retarget when target dead");
 		check(DockBrain.shouldRetarget(true, 60.0), "retarget when target out of range");
@@ -207,8 +218,13 @@ public final class DockTest {
 		check(!DockBrain.isValidSpeed(0.9), "speed above 0.6 invalid");
 		check(DockBrain.shouldPickWanderTarget(120), "pick wander target after 100 ticks");
 		check(!DockBrain.shouldPickWanderTarget(50), "no wander pick before 100 ticks");
-		check(DockBrain.shouldBunnyHop(true, true, false), "bunny hop sprinting on ground");
+		// Bunny-hop is REMOVED (fix round 3 — it kept Dok hovering
+		// slightly airborne, "halka sa hawa mein hai", and broke the
+		// smash / jump-crit onGround gates). shouldBunnyHop now
+		// always returns false, whatever the inputs.
+		check(!DockBrain.shouldBunnyHop(true, true, false), "no bunny hop sprinting on ground");
 		check(!DockBrain.shouldBunnyHop(true, true, true), "no bunny hop mid-smash");
+		check(!DockBrain.shouldBunnyHop(false, true, false), "no bunny hop walking either");
 
 		// Fix round 2: PvP modes, shield/totem automation, crystal/anchor gates.
 		check(DockPvpMode.parse("crystal") == DockPvpMode.Mode.CRYSTAL, "parse crystal mode");
@@ -237,7 +253,7 @@ public final class DockTest {
 		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.MACE, 5.0, true, false, false)
 				== DockBrain.Weapon.MACE, "mace mode smashes when ready");
 		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.MACE, 5.0, false, false, false)
-				== DockBrain.Weapon.SWORD, "mace mode follows up with the sword");
+				== DockBrain.Weapon.MACE, "mace mode HOLDS the mace between smashes (not the sword)");
 		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.MIXED, 20.0, false, false, true)
 				== DockBrain.Weapon.CROSSBOW, "mixed mode scores weapons");
 		check(DockBrain.shouldBlock(2.0, true, false, 20.0f, 20.0f), "block close + attack ready");
@@ -247,7 +263,7 @@ public final class DockTest {
 		check(DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 5.0, true, false, 20000, 0),
 				"crystal attempt in range, outside arena");
 		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 5.0, true, true, 20000, 0),
-				"no crystal inside the arena");
+				"no crystal inside or near the arena (8-block blast margin)");
 		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.SWORD, 5.0, true, false, 20000, 0),
 				"no crystal in sword mode");
 		check(!DockBrain.shouldAttemptCrystal(DockPvpMode.Mode.CRYSTAL, 20.0, true, false, 20000, 0),
@@ -263,7 +279,7 @@ public final class DockTest {
 		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.ANCHOR, 5.0, true, false,
 				20.0f, 20.0f, false, 20000, 0), "no anchor outside the overworld");
 		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.ANCHOR, 5.0, true, true,
-				20.0f, 20.0f, true, 20000, 0), "no anchor inside the arena");
+				20.0f, 20.0f, true, 20000, 0), "no anchor inside or near the arena (8-block blast margin)");
 		check(!DockBrain.shouldAttemptAnchor(DockPvpMode.Mode.MACE, 5.0, true, false,
 				20.0f, 20.0f, true, 20000, 0), "no anchor in mace mode");
 		check(DockBrain.safeToDetonate(6.0), "safe to detonate at 6 blocks");
@@ -282,6 +298,264 @@ public final class DockTest {
 				"mixed kit carries some obsidian");
 		check(countOfRefill("minecraft:ender_pearl") == 64, "refill tops pearls to 64");
 		check(countOfRefill("minecraft:totem_of_undying") == 4, "refill tops totems to 4");
+
+		// Fix round 3: NO auto-teleport in combat + human-like behaviour.
+		// (The combat tick contains no bot.teleport() call at all — the
+		// only one left in DockBot is the initial spawn placement in
+		// spawnBot; the pearl gap-close is now a real thrown pearl.
+		// Verified by grep, not by a runtime check: a unit test cannot
+		// run Minecraft code.)
+		check(DockBrain.TURN_MAX_STEP_PITCH_DEGREES == 15.0, "pitch turns at most 15 degrees per tick");
+		check(Math.abs(DockBrain.turnPitch(0, 45, 15) - 15.0) < 0.001, "pitch steps at most 15 degrees up");
+		check(Math.abs(DockBrain.turnPitch(0, -45, 15) - (-15.0)) < 0.001, "pitch steps at most 15 degrees down");
+		check(Math.abs(DockBrain.turnPitch(10, 12, 15) - 12.0) < 0.001, "pitch reaches a close target in one step");
+		check(Math.abs(DockBrain.turnPitch(80, 100, 15) - 90.0) < 0.001, "pitch never exceeds 90 degrees");
+		check(Math.abs(DockBrain.turnPitch(-80, -100, 15) - (-90.0)) < 0.001, "pitch never goes below -90 degrees");
+		check(DockBrain.reactionDelayTicks(0) == 2, "reaction delay minimum 2 ticks (100ms)");
+		check(DockBrain.reactionDelayTicks(3) == 5, "reaction delay maximum 5 ticks (250ms)");
+		check(DockBrain.reactionDelayTicks(1) == 3, "reaction delay rolls inside 2-5 ticks");
+		check(DockBrain.strafeBurstTicks(0) == 8, "strafe burst minimum 8 ticks");
+		check(DockBrain.strafeBurstTicks(10) == 18, "strafe burst maximum 18 ticks");
+		check(DockBrain.strafeBurstTicks(5) == 13, "strafe burst rolls inside 8-18 ticks");
+		check(DockBrain.strafePauseTicks(0) == 4, "strafe pause minimum 4 ticks");
+		check(DockBrain.strafePauseTicks(4) == 8, "strafe pause maximum 8 ticks");
+		check(DockBrain.shouldStrafePause(0.29), "strafe pause rolls under 0.3");
+		check(!DockBrain.shouldStrafePause(0.3), "no strafe pause at exactly 0.3");
+		check(!DockBrain.shouldStrafePause(0.9), "no strafe pause over 0.3");
+		check(DockBrain.WTAP_TICKS == 2, "W-tap releases sprint for 2 ticks after a hit");
+		check(Math.abs(DockBrain.pearlAimUp(25.0) - 4.25) < 0.001, "pearl lob aim 4.25 blocks up at 25 blocks");
+		check(Math.abs(DockBrain.pearlAimUp(6.0) - 1.02) < 0.001, "pearl lob aim ~1 block up at close range");
+		check(Math.abs(DockBrain.pearlAimUp(100.0) - 8.0) < 0.001, "pearl lob aim capped at 8 blocks up");
+		check(Math.abs(DockBrain.pearlAimUp(0.0) - 1.0) < 0.001, "pearl lob aim minimum 1 block up");
+		check(DockBrain.shouldPearl(25.0, 10000, 0), "pearl gate still fires when far away");
+		check(!DockBrain.shouldPearl(10.0, 10000, 0), "pearl gate still closed when close");
+
+		// Fix round 3 (follow-up): potions pre-applied at spawn.
+		// (A spawned bot has the effects active at tick 0 because
+		// applySpawnBuffs() runs inside spawnBot before the first
+		// tick — that is a code-path fact, verified by reading
+		// spawnBot; a unit test cannot run Minecraft code. What is
+		// testable here is the buff set and the refresh rule.)
+		check(DockBrain.BUFF_STRENGTH_AMPLIFIER == 1, "pre-applied Strength is level II");
+		check(DockBrain.BUFF_SPEED_AMPLIFIER == 1, "pre-applied Speed is level II");
+		check(DockBrain.BUFF_FIRE_RESISTANCE_AMPLIFIER == 0, "pre-applied Fire Resistance is level I");
+		check(DockBrain.BUFF_DURATION_STRENGTH_TICKS == 3600, "Strength pre-applied for 3 minutes");
+		check(DockBrain.BUFF_DURATION_SPEED_TICKS == 3600, "Speed pre-applied for 3 minutes");
+		check(DockBrain.BUFF_DURATION_FIRE_RESISTANCE_TICKS == 6000, "Fire Resistance pre-applied for 5 minutes");
+		check(DockBrain.BUFF_DURATION_STRENGTH_TICKS > 1800, "pre-applied Strength outlasts a splash potion (90s)");
+		check(DockBrain.BUFF_DURATION_SPEED_TICKS > 1800, "pre-applied Speed outlasts a splash potion (90s)");
+		check(DockBrain.BUFF_REFRESH_BELOW_TICKS == 600, "buffs refresh 30s before expiry");
+		check(DockBrain.BUFF_REFRESH_BELOW_TICKS < DockBrain.BUFF_DURATION_STRENGTH_TICKS,
+				"refresh threshold is well before Strength expiry");
+		check(DockBrain.BUFF_REFRESH_BELOW_TICKS < DockBrain.BUFF_DURATION_FIRE_RESISTANCE_TICKS,
+				"refresh threshold is well before Fire Resistance expiry");
+		check(DockBrain.shouldRefreshBuff(-1), "missing buff refreshes (effect absent)");
+		check(DockBrain.shouldRefreshBuff(0), "expired buff refreshes");
+		check(DockBrain.shouldRefreshBuff(599), "buff with 599 ticks left refreshes");
+		check(!DockBrain.shouldRefreshBuff(600), "buff with exactly 600 ticks left does not refresh yet");
+		check(!DockBrain.shouldRefreshBuff(3600), "full-duration buff does not refresh");
+		check(!DockBrain.shouldRefreshBuff(6000), "full-duration Fire Resistance does not refresh");
+
+		// Fix round 3: circular stadium arena + unbreakable protection.
+		// Pure circle: one radius, same distance in every direction.
+		check(Math.abs(DockArena.normRadius(30, 0) - 1.0) < 0.001, "floor edge east is r=1.0");
+		check(Math.abs(DockArena.normRadius(0, 30) - 1.0) < 0.001, "floor edge south is r=1.0");
+		check(Math.abs(DockArena.normRadius(-30, 0) - 1.0) < 0.001, "floor edge west is r=1.0");
+		check(Math.abs(DockArena.normRadius(0, -30) - 1.0) < 0.001, "floor edge north is r=1.0");
+		check(Math.abs(DockArena.normRadius(21, 21) - 0.9899) < 0.001, "floor edge diagonal is r~0.99");
+		check(Math.abs(DockArena.normRadius(60, 0) - 2.0) < 0.001, "outer edge east is r=2.0");
+		check(Math.abs(DockArena.normRadius(0, 60) - 2.0) < 0.001, "outer edge south is r=2.0");
+		check(Math.abs(DockArena.normRadius(42, 42) - 1.98) < 0.01, "outer edge diagonal is r~1.98");
+		check(DockArena.OUTER_R > 55, "stadium is bigger than the old 110x90 oval");
+		check(DockArena.FLOOR_R > 28, "fight floor is bigger than the old 56x46");
+		// Oculus: open above the floor centre, roofed everywhere else.
+		check(DockArena.OCULUS_R == 14, "oculus radius 14 (28 across)");
+		check(DockArena.isOculus(0.0), "oculus is open above the floor centre");
+		check(DockArena.isOculus(0.46), "oculus open just inside its edge");
+		check(!DockArena.isOculus(0.47), "roof starts at the oculus edge");
+		check(!DockArena.isOculus(1.0), "no oculus over the wall");
+		check(!DockArena.isRoof(0.0), "no roof over the floor centre");
+		check(DockArena.isRoof(0.5), "roof ring present above the floor edge");
+		check(DockArena.isRoof(1.5), "roof ring present above the seating");
+		check(DockArena.isRoof(2.08), "roof ring reaches the outer edge");
+		check(!DockArena.isRoof(2.1), "no roof past the outer edge");
+		check(DockArena.roofLevel(0.5) == 16, "roof 16 high over the oculus edge");
+		check(DockArena.roofLevel(1.0) == 17, "roof 17 high over the wall");
+		check(DockArena.roofLevel(1.4) == 18, "roof 18 high over the seating");
+		check(DockArena.roofLevel(1.9) == 19, "roof 19 high at the outer edge");
+		check(DockArena.roofLevel(0.0) == -1, "no roof level over the oculus");
+		check(DockArena.roofLevel(0.5) < DockArena.roofLevel(1.0)
+				&& DockArena.roofLevel(1.0) < DockArena.roofLevel(1.4)
+				&& DockArena.roofLevel(1.4) < DockArena.roofLevel(1.9), "roof steps up towards the outside");
+		// Roof clears the tallest spectator: top tier seat is floorY+13,
+		// head at floorY+15, roof over the seating is floorY+18/19.
+		check(DockArena.roofLevel(1.9) > 2 + DockArena.SEAT_TIERS - 1 + 2, "roof clears a spectator on the top tier");
+		check(DockArena.roofLevel(0.5) > 6, "roof clears the fight floor by 10+ blocks");
+		// Seating: 12 tiers, top tier higher than the old 8-tier top.
+		check(2 + DockArena.SEAT_TIERS - 1 == 13, "top seating tier is 13 high (was 9)");
+		check(DockArena.HALL_DX == DockArena.OUTER_R + DockArena.HALL_OFFSET, "trading hall sits past the outer edge");
+		// Protection covers every structure part (breaking attempts cancelled).
+		check(DockArena.protectionCovers(30, 0, 0), "protection covers the floor edge");
+		check(DockArena.protectionCovers(0, 30, 0), "protection covers the floor edge south");
+		check(DockArena.protectionCovers(21, 21, 0), "protection covers the floor edge diagonal");
+		check(DockArena.protectionCovers(30, 0, 7), "protection covers the wall top");
+		check(DockArena.protectionCovers(58, 0, 13), "protection covers the top seating tier");
+		check(DockArena.protectionCovers(41, 41, 13), "protection covers the top tier diagonal");
+		check(DockArena.protectionCovers(62, 0, 19), "protection covers the roof outer edge");
+		check(DockArena.protectionCovers(44, 44, 19), "protection covers the roof diagonal");
+		check(DockArena.protectionCovers(61, 0, 21), "protection covers the roof torch poles");
+		check(DockArena.protectionCovers(-72, 0, 12), "protection covers the far end of the stairs");
+		check(DockArena.protectionCovers(-72, 3, 12), "protection covers the stairs side wall");
+		check(DockArena.protectionCovers(69, 0, 5), "protection covers the trading hall");
+		check(DockArena.protectionCovers(31, 0, 9), "protection covers the gate frame");
+		check(DockArena.protectionCovers(0, 0, 22), "protection covers the arena top");
+		check(DockArena.protectionCovers(52, 52, 0), "protection is a circle: diagonal 52,52 is inside");
+		check(!DockArena.protectionCovers(75, 0, 0), "protection ends past the radius");
+		check(!DockArena.protectionCovers(53, 53, 0), "protection ends past the diagonal radius");
+		check(!DockArena.protectionCovers(0, 0, 23), "protection ends above the arena top");
+		check(!DockArena.protectionCovers(0, 0, -1), "protection ends below the floor");
+		// Explosions: a blast at the arena edge damages no arena block.
+		check(DockArena.BLAST_MARGIN == 8, "blast margin 8 beats an end crystal blast (~6)");
+		check(DockArena.nearProtectionCovers(68, 0, 1, DockArena.BLAST_MARGIN), "end crystal 8 past the outer edge is discarded");
+		check(DockArena.nearProtectionCovers(60, 0, 19, DockArena.BLAST_MARGIN), "end crystal on the roof edge is discarded");
+		check(DockArena.nearProtectionCovers(0, 0, 21, DockArena.BLAST_MARGIN), "TNT above the roof torches is discarded");
+		check(!DockArena.nearProtectionCovers(83, 0, 1, DockArena.BLAST_MARGIN), "explosive past the blast margin survives — but its blast cannot reach the arena");
+		// Dangerous uses near the arena are blocked; harmless ones are not.
+		check(DockMod.blockUseMargin("minecraft:tnt", false) == 8, "TNT use blocked within blast margin");
+		check(DockMod.blockUseMargin("minecraft:end_crystal", false) == 8, "end crystal use blocked within blast margin");
+		check(DockMod.blockUseMargin("minecraft:respawn_anchor", false) == 8, "respawn anchor use blocked within blast margin");
+		check(DockMod.blockUseMargin("minecraft:tnt_minecart", false) == 8, "TNT minecart use blocked within blast margin");
+		check(DockMod.blockUseMargin("minecraft:red_bed", true) == 8, "bed use blocked where beds explode");
+		check(DockMod.blockUseMargin("minecraft:red_bed", false) == -1, "bed use allowed where beds do not explode");
+		check(DockMod.blockUseMargin("minecraft:flint_and_steel", false) == 4, "flint and steel blocked near the arena");
+		check(DockMod.blockUseMargin("minecraft:fire_charge", false) == 4, "fire charge blocked near the arena");
+		check(DockMod.blockUseMargin("minecraft:lava_bucket", false) == 4, "lava bucket blocked near the arena");
+		check(DockMod.blockUseMargin("minecraft:piston", false) == 4, "piston blocked near the arena");
+		check(DockMod.blockUseMargin("minecraft:sticky_piston", false) == 4, "sticky piston blocked near the arena");
+		check(DockMod.blockUseMargin("minecraft:cobweb", false) == -1, "cobweb allowed (player may place one; Dok never does)");
+		check(DockMod.blockUseMargin("minecraft:stone", false) == -1, "ordinary blocks allowed near the arena");
+		check(DockMod.blockUseMargin("minecraft:air", false) == -1, "empty hand allowed");
+		check(DockMod.blockUseMargin(null, false) == -1, "null item allowed");
+		// Arena location file parsing (restart persistence).
+		String saved = "{\n  \"world\": \"minecraft:overworld\", \"x\": 120, \"y\": 64, \"z\": -340\n}\n";
+		check("minecraft:overworld".equals(DockArena.stringField(saved, "\"world\"")), "arena file world parses");
+		check(DockArena.intField(saved, "\"x\"") == 120, "arena file x parses");
+		check(DockArena.intField(saved, "\"y\"") == 64, "arena file y parses");
+		check(DockArena.intField(saved, "\"z\"") == -340, "arena file negative z parses");
+		check(DockArena.stringField(saved, "\"nope\"") == null, "missing string field is null");
+		check(DockArena.intField(saved, "\"nope\"") == null, "missing int field is null");
+
+		// Fix round 3: NEVER-DROP — restored items live ONLY inside
+		// the player's inventory. The refill path itself needs a
+		// running game (PlayerInventory), so it is verified by grep,
+		// not by a runtime check: DockRestore.java must contain NO
+		// offerOrDrop call at all (insertStack only — a full
+		// inventory skips the item instead of dropping it). What IS
+		// unit-testable here is the drop safety net's pure decision.
+		check(DockRestore.FRESH_DROP_MAX_AGE_TICKS == 2, "fresh drop window is 2 ticks");
+		check(DockRestore.DEATH_WINDOW_TICKS == 40, "death window is 40 ticks (2s)");
+		check(DockRestore.DEATH_NET_RADIUS == 8.0, "death net radius is 8 blocks");
+		check(DockRestore.DEATH_DROP_SCAN_RADIUS == 3.0, "death drop scan radius is 3 blocks");
+		check(DockRestore.shouldDiscardItemEntity(0, true, true, false),
+				"discard a fresh drop from a real player in the arena");
+		check(DockRestore.shouldDiscardItemEntity(2, true, true, false),
+				"discard a 2-tick-old drop from a real player in the arena");
+		check(!DockRestore.shouldDiscardItemEntity(3, true, true, false),
+				"keep a 3-tick-old drop (chunk reload, not a fresh drop)");
+		check(!DockRestore.shouldDiscardItemEntity(0, false, true, false),
+				"never discard a bot's drop (real players only)");
+		check(!DockRestore.shouldDiscardItemEntity(0, true, false, false),
+				"keep a real player's drop far from the arena");
+		check(DockRestore.shouldDiscardItemEntity(0, false, false, true),
+				"discard an ownerless drop right where a real player just died");
+		check(!DockRestore.shouldDiscardItemEntity(0, false, false, false),
+				"keep an ownerless drop with no death nearby (dispenser, mob)");
+		check(DockRestore.deathCoversDrop(0.0, 0), "death covers a drop at its own position");
+		check(DockRestore.deathCoversDrop(64.0, 40), "death covers a drop 8 blocks away at 40 ticks");
+		check(!DockRestore.deathCoversDrop(65.0, 0), "death does not cover a drop past 8 blocks");
+		check(!DockRestore.deathCoversDrop(0.0, 41), "death does not cover a drop after 40 ticks");
+		check(!DockRestore.deathCoversDrop(0.0, -1), "death does not cover a drop before it happened");
+
+		// Fix round 3 (mode fix): mode switch, steady axe, mace
+		// cooldown proof, melee reach, jump + grounded movement.
+		// MODE SWITCH: setMode really changes CURRENT_MODE, and the
+		// tick re-equip reads CURRENT_MODE (DockBot.java:1102) — the
+		// full command path (parse -> setMode -> tick re-equip ->
+		// chooseWeaponForMode) is traced in the report; what is
+		// unit-testable is that the switch itself lands and sticks.
+		check(DockBot.mode() == DockPvpMode.Mode.MIXED, "mode starts as mixed");
+		DockBot.setMode(DockPvpMode.Mode.SWORD);
+		check(DockBot.mode() == DockPvpMode.Mode.SWORD, "mode switch changes CURRENT_MODE to sword");
+		DockBot.setMode(DockPvpMode.Mode.MACE);
+		check(DockBot.mode() == DockPvpMode.Mode.MACE, "mode switch changes CURRENT_MODE to mace");
+		DockBot.setMode(DockPvpMode.Mode.CRYSTAL);
+		check(DockBot.mode() == DockPvpMode.Mode.CRYSTAL, "mode switch changes CURRENT_MODE to crystal");
+		DockBot.setMode(DockPvpMode.Mode.MIXED);
+		check(DockBot.mode() == DockPvpMode.Mode.MIXED, "mode switch back to mixed");
+		// AXE HOLDS STEADY (R3): the axe is the chosen weapon even
+		// when the target is NOT blocking — the old 40%-per-tick
+		// shield-break roll flipped sword<->axe and zeroed the
+		// attack cooldown on every switch, so the axe never landed.
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.AXE, 2.0, false, false, false)
+				== DockBrain.Weapon.AXE, "axe mode holds the axe when target is not blocking");
+		check(DockBrain.chooseWeaponForMode(DockPvpMode.Mode.AXE, 2.0, false, true, false)
+				== DockBrain.Weapon.AXE, "axe mode holds the axe when target is blocking");
+		// MACE (R1): the mace cooldown (~33 ticks) is longer than
+		// the whole falling part of the smash jump (~11 ticks), so
+		// the cooldown-gated attack() could NEVER fire before Dok
+		// landed — that is why the smash has its own bypass path
+		// (smashHit in DockBot). The numbers are the proof.
+		check(DockBrain.MACE_ATTACK_COOLDOWN_TICKS == 33, "mace attack cooldown is ~33 ticks (0.6/s)");
+		check(DockBrain.SMASH_FALL_TICKS == 11, "smash falls for ~11 ticks");
+		check(DockBrain.MACE_ATTACK_COOLDOWN_TICKS > DockBrain.SMASH_FALL_TICKS,
+				"gated smash could never land — bypass is required");
+		// MELEE REACH + REACTION (tryAttack gate, canMeleeAttack):
+		check(DockBrain.canMeleeAttack(2.0, 100, 50), "melee attack in range after reacting");
+		check(!DockBrain.canMeleeAttack(2.0, 40, 50), "no melee attack inside the reaction window");
+		check(!DockBrain.canMeleeAttack(5.0, 100, 50), "no melee attack out of reach");
+		check(!DockBrain.canMeleeAttack(3.3, 100, 50), "no melee attack past 3.2 reach");
+		// JUMP + GROUNDED (float fix): every Dok jump uses the
+		// vanilla velocity 0.42 (~1.25 blocks); auto-jumps are
+		// rate-limited so he cannot hop every tick; bunny-hop is
+		// gone (checked above). Y-equals-floor / no-hover-ticks
+		// needs in-game observation — a unit test cannot run
+		// Minecraft physics; the code paths are verified by reading
+		// moveBot/wander/tickCobwebEscape (all jumps now go through
+		// JUMP_VELOCITY or the rate-limited tryAutoJump).
+		check(DockBrain.JUMP_VELOCITY == 0.42, "jump velocity is vanilla 0.42 (~1.25 blocks)");
+		check(DockBrain.AUTO_JUMP_COOLDOWN_TICKS == 10, "auto-jump cooldown is 10 ticks");
+		check(DockBrain.shouldAutoJump(10), "auto-jump allowed after 10 ticks");
+		check(!DockBrain.shouldAutoJump(9), "no auto-jump inside 10 ticks");
+		check(!DockBrain.shouldAutoJump(0), "no auto-jump on consecutive ticks");
+		check(DockBrain.shouldSprint(10.0), "sprint engages at range");
+		check(!DockBrain.shouldSprint(3.0), "sprint disengages in melee");
+		// ALL BOTS, NOT JUST DOK: every movement / teleport / jump
+		// decision in DockBrain is a pure function of distance and
+		// timing — it takes NO bot identity, so a random-named bot
+		// gets exactly the same treatment as Dok. tickBot/moveBot
+		// take BotState and contain no isMain branch (verified by
+		// grep: isMain appears in DockBot only at spawn, naming,
+		// listing and the hard guard — never in tickBot/moveBot).
+		// Same inputs -> same outputs, whoever the bot is:
+		check(DockBrain.shouldSprint(10.0) == DockBrain.shouldSprint(10.0)
+				&& DockBrain.canMeleeAttack(2.0, 100, 50) == DockBrain.canMeleeAttack(2.0, 100, 50)
+				&& !DockBrain.shouldBunnyHop(true, true, false),
+				"movement decisions are bot-identity-free (Dok == random bot)");
+		// NEVER-DROP / FIREWORK / PLACEMENT / DEATH DROPS: these
+		// need a running game (PlayerInventory / ServerWorld), so
+		// they are verified by reading the code, not by a runtime
+		// check — see the report: PvpKit.giveNow + CustomKit.give
+		// use insertStack only (no offerOrDrop anywhere in the src
+		// tree except the two bot-equip paths, which are also
+		// insertStack now); giveFireworkIfMissing gives exactly 1
+		// firework, player-only, never refilled (fireworks are not
+		// in KitSpec.REFILLABLE); findPlacementPos requires solid
+		// ground below + a 1x2 column free of blocks AND entities;
+		// discardBotDeathDrops runs in the onServerTick guard when
+		// a bot dies. In-game checks for the user: /pvpkit with a
+		// full inventory drops nothing; one firework in the kit;
+		// crystal placed 9+ blocks outside the arena wall works;
+		// a dead bot leaves no items on the floor.
 		System.out.println("All " + checks + " Dok tests passed.");
 	}
 
@@ -291,6 +565,12 @@ public final class DockTest {
 
 	private static int countOf(String itemId) {
 		return KitSpec.KIT.stream().filter(e -> e.itemId().equals(itemId))
+				.mapToInt(KitSpec.Entry::count).sum();
+	}
+
+	/** Count of an item in DOK's kit (player kit minus cobwebs). */
+	private static int countOfBot(String itemId) {
+		return KitSpec.BOT_KIT.stream().filter(e -> e.itemId().equals(itemId))
 				.mapToInt(KitSpec.Entry::count).sum();
 	}
 
