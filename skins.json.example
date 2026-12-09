@@ -1,0 +1,1 @@
+{"_comment":"Pre-signed Mojang texture properties for random bot skins (config/pvpkit/skins.json). Upload a skin PNG to https://mineskin.org and paste the returned value + signature here, then restart the server. Bundled PNGs do NOT work (no Mojang signature). Empty pool = bots copy the spawner's skin.","skins":[]}
