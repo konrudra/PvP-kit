@@ -64,6 +64,10 @@ public final class KitSpec {
 			// gets one (see DockBot.equipKit, which skips it).
 			new Entry("minecraft:elytra", 1, List.of(
 					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
+			// Firework rocket — for the PLAYER only, exactly 1, for
+			// elytra flight. Dok never flies and never gets one
+			// (filtered out of BOT_KIT below, like cobwebs).
+			new Entry("minecraft:firework_rocket", 1),
 			// Armour
 			new Entry("minecraft:netherite_helmet", 1, List.of(
 					e("minecraft:protection", 4), e("minecraft:respiration", 3),
@@ -79,8 +83,12 @@ public final class KitSpec {
 					e("minecraft:unbreaking", 3), e("minecraft:mending", 1))),
 			// Consumables / ammo / blocks
 			new Entry("minecraft:ender_pearl", 64),
-			new Entry("minecraft:golden_apple", 64),
-			new Entry("minecraft:enchanted_golden_apple", 1),
+			// Enchanted golden apples (user: the kit's apples must
+			// be enchanted) — 64, same count as the old normal
+			// apples. Bots never eat them (they eat cooked beef
+			// only), so no 5-minute Regeneration/Resistance effect
+			// ever applies to a bot; once-per-life regen (15s) only.
+			new Entry("minecraft:enchanted_golden_apple", 64),
 			new Entry("minecraft:totem_of_undying", 4),
 			new Entry("minecraft:wind_charge", 64),
 			new Entry("minecraft:cooked_beef", 64),
@@ -117,7 +125,8 @@ public final class KitSpec {
 	 * {@link DockBot#equipKit} — the player never sees this list.
 	 */
 	public static final List<Entry> BOT_KIT = KIT.stream()
-			.filter(e -> !e.itemId().equals("minecraft:cobweb"))
+			.filter(e -> !e.itemId().equals("minecraft:cobweb")
+					&& !e.itemId().equals("minecraft:firework_rocket"))
 			.toList();
 
 	/**
@@ -155,7 +164,7 @@ public final class KitSpec {
 	 */
 	public static final List<Entry> REFILLABLE = List.of(
 			new Entry("minecraft:ender_pearl", 64),
-			new Entry("minecraft:golden_apple", 64),
+			new Entry("minecraft:enchanted_golden_apple", 64),
 			new Entry("minecraft:arrow", 64),
 			new Entry("minecraft:wind_charge", 64),
 			new Entry("minecraft:cobweb", 16),
