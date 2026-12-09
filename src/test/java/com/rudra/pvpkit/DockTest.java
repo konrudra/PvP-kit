@@ -44,8 +44,8 @@ public final class DockTest {
 		check(items.contains("minecraft:netherite_leggings"), "kit has leggings");
 		check(items.contains("minecraft:netherite_boots"), "kit has boots");
 		check(countOf("minecraft:ender_pearl") == 64, "kit has 64 ender pearls");
-		check(countOf("minecraft:golden_apple") == 64, "kit has 64 golden apples");
-		check(items.contains("minecraft:enchanted_golden_apple"), "kit has enchanted golden apple");
+		check(countOf("minecraft:golden_apple") == 0, "kit has no normal golden apples");
+		check(countOf("minecraft:enchanted_golden_apple") == 64, "kit has 64 enchanted golden apples");
 		check(countOf("minecraft:totem_of_undying") == 4, "kit has 4 totems");
 		check(countOf("minecraft:wind_charge") == 64, "kit has 64 wind charges");
 		check(countOf("minecraft:cooked_beef") == 64, "kit has 64 steak");
@@ -53,6 +53,11 @@ public final class DockTest {
 		check(countOf("minecraft:end_crystal") == 16, "kit has 16 end crystals (crystal PvP)");
 		check(countOf("minecraft:obsidian") == 64, "kit has 64 obsidian");
 		check(countOf("minecraft:spawner") == 1, "kit has 1 spawner");
+		check(countOf("minecraft:firework_rocket") == 1, "kit has exactly 1 firework rocket (elytra flight)");
+		check(KitSpec.BOT_KIT.stream().noneMatch(e -> e.itemId().equals("minecraft:firework_rocket")),
+				"bots get no firework rocket");
+		check(KitSpec.BOT_KIT.stream().noneMatch(e -> e.itemId().equals("minecraft:cobweb")),
+				"bots get no cobweb");
 		check(items.contains("minecraft:cobblestone"), "kit has cobblestone");
 		check(items.contains("minecraft:water_bucket"), "kit has water bucket");
 
@@ -103,6 +108,21 @@ public final class DockTest {
 		check(DockCooldown.canUse(0, 0), "kit usable at start");
 		check(!DockCooldown.canUse(1000, 5000), "kit blocked 4s after use");
 		check(DockCooldown.canUse(1000, 11000), "kit usable again after 10s");
+
+		// No auto-spawn: bots must NEVER come back on server start.
+		// scheduleRestore was removed from DockBot — prove it by
+		// reflection so a future re-add breaks the build. (The kit
+		// is command-only too: /pvpkit hands it out, nothing gives
+		// it on join — see the cooldown check above: a fresh world
+		// has never used the kit, so it is never on cooldown.)
+		boolean noRestoreMethod = true;
+		try {
+			DockBot.class.getMethod("scheduleRestore", net.minecraft.server.MinecraftServer.class);
+			noRestoreMethod = false;
+		} catch (NoSuchMethodException e) {
+			// expected: the method is gone
+		}
+		check(noRestoreMethod, "no scheduleRestore on DockBot (bots never auto-spawn)");
 		check(DockCooldown.secondsLeft(1000, 5000) == 6, "6s left after 4s");
 		check(DockCooldown.secondsLeft(1000, 11000) == 0, "0s left after cooldown");
 
@@ -475,6 +495,16 @@ public final class DockTest {
 		check(!DockRestore.deathCoversDrop(65.0, 0), "death does not cover a drop past 8 blocks");
 		check(!DockRestore.deathCoversDrop(0.0, 41), "death does not cover a drop after 40 ticks");
 		check(!DockRestore.deathCoversDrop(0.0, -1), "death does not cover a drop before it happened");
+
+		// Refill threshold (FIX 3D): top up only once 10 or fewer remain —
+		// never the instant one is used.
+		check(!DockRestore.shouldRefill(11, 64), "no refill while 11 pearls remain");
+		check(DockRestore.shouldRefill(10, 64), "refill once 10 pearls remain");
+		check(DockRestore.shouldRefill(0, 64), "refill from empty");
+		check(!DockRestore.shouldRefill(64, 64), "no refill at full");
+		check(DockRestore.shouldRefill(3, 4), "totem refills below full (small stack)");
+		check(!DockRestore.shouldRefill(4, 4), "no totem refill at full");
+		check(DockRestore.shouldRefill(2, 3), "healing potion refills below full");
 
 		// Fix round 3 (mode fix): mode switch, steady axe, mace
 		// cooldown proof, melee reach, jump + grounded movement.
