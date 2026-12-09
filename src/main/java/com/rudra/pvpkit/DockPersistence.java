@@ -10,23 +10,17 @@ import java.util.List;
 import net.fabricmc.loader.api.FabricLoader;
 
 /**
- * Bot persistence — the living-bot list survives a server restart.
+ * Bot persistence — RETIRED, no longer used by any code.
  *
- * <p>File: {@code <run dir>/config/pvpkit/bots.json}, written on every
- * spawn / remove, format:</p>
- * <pre>
- * { "bots": [
- *   { "name": "Dok", "main": true, "world": "minecraft:overworld",
- *     "x": 12.5, "y": 64.0, "z": -30.5 }
- * ] }
- * </pre>
- * <p>On server start {@link DockBot} restores the list after a short
- * delay, retrying a few times if the world is not ready yet. A
- * restored main bot keeps the name "Dok" (and its shining name);
- * other bots keep their random names. Skins on restore come from the
- * skin pool, or the default Steve skin when the pool is empty — there
- * is no spawner to copy from at restore time. A bot whose world no
- * longer exists is skipped, never fatal.</p>
+ * <p>This class used to save the living-bot list to
+ * {@code <run dir>/config/pvpkit/bots.json} and restore it on server
+ * start. That resurrected bots in every FRESH world (the file lives in
+ * the global run dir, shared across worlds), so the whole feature was
+ * removed: no code calls {@code save} or {@code load} any more, and
+ * bots spawn ONLY on the user's command ({@code /dock spawn},
+ * {@code /dock npc}, or right-clicking the spawn NPC). The file is
+ * kept so the source tree keeps its shape; a stale bots.json in the
+ * run dir is inert and can be deleted.</p>
  */
 public final class DockPersistence {
 	private DockPersistence() {
