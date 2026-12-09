@@ -188,14 +188,24 @@ public final class CustomKit {
 			if (equip != null) {
 				ItemStack worn = player.getEquippedStack(equip);
 				if (!worn.isEmpty()) {
-					player.getInventory().offerOrDrop(worn);
+					// NEVER-DROP (fix round 3): only swap the armour
+					// if the worn piece actually fits in the
+					// inventory (insertStack returns false when it
+					// does not — armour is count 1, so this is
+					// all-or-nothing). If it does not fit, keep the
+					// old armour on and skip this piece.
+					if (!player.getInventory().insertStack(worn)) {
+						continue;
+					}
 				}
 				player.equipStack(equip, stack);
 			} else if (ss.slot >= 0 && ss.slot < player.getInventory().size()
 					&& player.getInventory().getStack(ss.slot).isEmpty()) {
 				player.getInventory().setStack(ss.slot, stack);
 			} else {
-				player.getInventory().offerOrDrop(stack);
+				// NEVER-DROP: insertStack only — whatever does not
+				// fit is simply not given, never dropped.
+				player.getInventory().insertStack(stack);
 			}
 			given++;
 		}

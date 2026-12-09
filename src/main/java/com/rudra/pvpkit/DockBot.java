@@ -17,9 +17,11 @@ import net.minecraft.component.DataComponentTypes;
 import net.minecraft.component.type.PotionContentsComponent;
 import net.minecraft.entity.Entity;
 import net.minecraft.entity.EquipmentSlot;
+import net.minecraft.entity.ItemEntity;
 import net.minecraft.entity.MovementType;
 import net.minecraft.entity.attribute.EntityAttributes;
 import net.minecraft.entity.decoration.EndCrystalEntity;
+import net.minecraft.entity.effect.StatusEffect;
 import net.minecraft.entity.effect.StatusEffectInstance;
 import net.minecraft.entity.effect.StatusEffects;
 import net.minecraft.entity.passive.VillagerEntity;
@@ -29,6 +31,7 @@ import net.minecraft.item.ItemStack;
 import net.minecraft.item.Items;
 import net.minecraft.network.packet.c2s.common.SyncedClientOptions;
 import net.minecraft.registry.Registries;
+import net.minecraft.registry.entry.RegistryEntry;
 import net.minecraft.scoreboard.Scoreboard;
 import net.minecraft.scoreboard.Team;
 import net.minecraft.server.MinecraftServer;
@@ -74,10 +77,15 @@ import net.minecraft.village.VillagerType;
  * target with revenge (last attacker preferred), bow with target
  * leading + melee inside ~10 blocks, crossbow at range, axe to break
  * shields, mace smash, sword/axe jump-crits, shield up when the
- * target winds up a mace, stuck/water/cliff navigation, bunny-hop,
- * retreat + REAL golden-apple eating when hurt, splash potions, real
- * food eating, XP-bottle mending, cobweb offence + escape, ender
- * pearls, totem when nearly dead. Ground fight only — he never flies
+ * target winds up a mace, stuck/water/cliff navigation (no
+ * bunny-hop — removed fix round 3, it kept him hovering),
+ * retreat + REAL golden-apple eating when hurt, splash potions as a
+ * top-up only (Strength II, Speed II and Fire Resistance are
+ * pre-applied at spawn and refreshed before expiry — fix round 3),
+ * real food eating, XP-bottle mending, cobweb escape only (he NEVER
+ * places cobwebs — removed fix round 3), real
+ * thrown ender pearls (never a direct teleport in combat), totem when
+ * nearly dead. Ground fight only — he never flies
  * and never gets an elytra.</p>
  *
  * <p>Side effects to know about: joining the player list makes the
@@ -125,11 +133,20 @@ public final class DockBot {
 		int strafeDir = 1;
 		long lastSmashMs = 0;
 		long lastPearlMs = 0;
-		long lastHealMs = 0;
+		/** Once-per-life regeneration used yet? A fresh BotState is
+		 * created on every spawn, so this resets every life — the
+		 * bot regenerates at most once per life (fix round 3: the
+		 * user said Dok never dies, "bahut regeneration ho raha
+		 * hai"). Regeneration I, 15 seconds, level I only. */
+		boolean regenUsed = false;
 		long lastFoodMs = 0;
 		long lastPotionMs = 0;
 		long lastXpMs = 0;
-		long lastCobwebMs = 0;
+		/** Tick of the last automatic jump (wall / stuck recovery) —
+		 * rate-limited so Dok cannot hop every tick (float fix). */
+		int lastAutoJumpTick = -100000;
+		/** Last millis a crystal/anchor arena warning was chatted. */
+		long lastArenaWarnMs = 0;
 		long lastCritMs = 0;
 		int bowDrawStartTick = -1;
 		int lastBowShotTick = -1000;
@@ -137,11 +154,13 @@ public final class DockBot {
 		boolean smashing = false;
 		/** Tick the current mace smash started (timeout guard, see below). */
 		int smashStartTick = -1;
-		/** Real-eat state: golden apple / beef being eaten right now. */
+		/** Real-eat state: cooked beef being eaten right now, for
+		 * hunger only — bots NEVER eat to heal anymore (fix round 3).
+		 * The only healing a bot ever gets is its once-per-life
+		 * regeneration (see regenUsed above). */
 		boolean eating = false;
 		int eatStartTick = -1;
 		Item eatItem = null;
-		boolean eatIsHeal = false;
 		/** Jump-crit state: tick the crit jump started, or -1. */
 		int critJumpTick = -1;
 		/** Revenge: last player who hit this bot + when (30 s memory). */
@@ -158,6 +177,18 @@ public final class DockBot {
 		double lastTargetDist = Double.MAX_VALUE;
 		/** PvP mode the bot was last equipped for (null = not yet). */
 		DockPvpMode.Mode modeApplied = null;
+		/** Human reaction: UUID of the target being fought right now. */
+		UUID currentTargetUuid = null;
+		/** Tick until which the bot is still reacting to a NEW target
+		 * (no first swing yet — 2–5 ticks, 100–250 ms). */
+		int reactionUntilTick = -1;
+		/** Time-boxed strafe: ticks left in the current strafe burst
+		 * (8–18), then the direction flips or the bot runs straight. */
+		int strafeTicksLeft = 0;
+		/** Straight-run pause between strafe bursts, ticks left. */
+		int strafePauseTicksLeft = 0;
+		/** W-tap: ticks sprint stays released after landing a hit. */
+		int wtapTicksLeft = 0;
 		/** Crystal PvP: 0 idle, 1 obsidian placed, 2 crystal placed. */
 		int crystalStep = 0;
 		BlockPos crystalObsidianPos = null;
@@ -357,8 +388,16 @@ public final class DockBot {
 		equipKit(bot, world);
 		equipModeExtras(bot, CURRENT_MODE);
 
+		// POTIONS PRE-APPLIED (fix round 3, user request): Dok spawns
+		// with his buffs already on — Strength II, Speed II and Fire
+		// Resistance, before his first tick — so he never starts a
+		// fight unbuffed while a splash potion is still being thrown.
+		// refreshBuffs() in tickBot keeps them up from then on.
+		applySpawnBuffs(bot);
+
 		BotState state = new BotState(bot, bot.networkHandler, name, isMain);
 		state.modeApplied = CURRENT_MODE;
+		state.regenUsed = false; // fresh life: once-per-life regeneration available
 		BOTS.put(bot.getUuid(), state);
 		if (isMain) {
 			shineDok(server, bot);
@@ -391,9 +430,12 @@ public final class DockBot {
 		}
 	}
 
-	/** Hand Dok the kit: weapons in the hotbar, armour worn, rest in inventory. */
+	/** Hand Dok the kit: weapons in the hotbar, armour worn, rest in inventory.
+	 * Dok's kit is {@link PvpKit#buildBot} — the player kit MINUS
+	 * cobwebs (fix round 3: Dok must never place a cobweb) and with
+	 * NO firework and NO elytra (he never flies). */
 	private static void equipKit(ServerPlayerEntity bot, ServerWorld world) {
-		for (ItemStack stack : PvpKit.build(world)) {
+		for (ItemStack stack : PvpKit.buildBot(world)) {
 			Item item = stack.getItem();
 			if (item == Items.NETHERITE_SWORD) {
 				bot.getInventory().setStack(SLOT_SWORD, stack);
@@ -419,7 +461,10 @@ public final class DockBot {
 				// Dok never flies — the elytra in the kit is for the
 				// player only, so the bot does not even carry one.
 			} else {
-				bot.getInventory().offerOrDrop(stack);
+				// NEVER-DROP: insertStack only — if the bot's
+				// inventory is somehow full (he picked items up),
+				// the stack is simply not given, never dropped.
+				bot.getInventory().insertStack(stack);
 			}
 		}
 		bot.getInventory().selectedSlot = SLOT_SWORD;
@@ -430,9 +475,72 @@ public final class DockBot {
 		for (KitSpec.Entry entry : KitSpec.MODE_KIT_EXTRAS.getOrDefault(mode, List.of())) {
 			Item item = Registries.ITEM.get(Identifier.of(entry.itemId()));
 			if (item != Items.AIR) {
-				bot.getInventory().offerOrDrop(new ItemStack(item, entry.count()));
+				// NEVER-DROP: insertStack only (see equipKit).
+				bot.getInventory().insertStack(new ItemStack(item, entry.count()));
 			}
 		}
+	}
+
+	/**
+	 * POTIONS PRE-APPLIED (fix round 3): give Dok his fight buffs at
+	 * spawn, before his first tick — Strength II + Speed II (the
+	 * kit's splash potions, applied directly instead of thrown) and
+	 * Fire Resistance (the user asked for it by name; the kit's
+	 * enchanted golden apple gives the same effect). Particles are
+	 * shown, so the player can SEE the buffs are on from the first
+	 * second. Regeneration / Absorption / Resistance are NOT standing
+	 * buffs — and Regeneration is NOT from eating anymore either:
+	 * bots never eat to heal; they get Regeneration I for 15 seconds
+	 * exactly once per life (see tickBot). Player buffs are
+	 * untouched: this is Dok-only, by the user's instruction.
+	 */
+	private static void applySpawnBuffs(ServerPlayerEntity bot) {
+		bot.addStatusEffect(new StatusEffectInstance(StatusEffects.STRENGTH,
+				DockBrain.BUFF_DURATION_STRENGTH_TICKS, DockBrain.BUFF_STRENGTH_AMPLIFIER,
+				false, true));
+		bot.addStatusEffect(new StatusEffectInstance(StatusEffects.SPEED,
+				DockBrain.BUFF_DURATION_SPEED_TICKS, DockBrain.BUFF_SPEED_AMPLIFIER,
+				false, true));
+		bot.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE,
+				DockBrain.BUFF_DURATION_FIRE_RESISTANCE_TICKS,
+				DockBrain.BUFF_FIRE_RESISTANCE_AMPLIFIER, false, true));
+		DockMod.LOGGER.info("[Dok] {} spawned with buffs: Strength II, Speed II, Fire Resistance",
+				bot.getGameProfile().getName());
+	}
+
+	/**
+	 * Keep the pre-applied buffs up: every tick, re-apply any buff
+	 * that is missing or has fewer than 30 s left
+	 * ({@link DockBrain#shouldRefreshBuff}), well before it lapses
+	 * mid-fight. Runs whether or not Dok has a target, so the buffs
+	 * never lapse while he is idle either. Vanilla replaces the old
+	 * instance when the new one has the same amplifier and a longer
+	 * remaining duration, so re-applying is a refresh, not a stack.
+	 */
+	private static void refreshBuffs(ServerPlayerEntity bot, BotState state) {
+		boolean refreshed = false;
+		refreshed |= refreshOneBuff(bot, StatusEffects.STRENGTH,
+				DockBrain.BUFF_DURATION_STRENGTH_TICKS, DockBrain.BUFF_STRENGTH_AMPLIFIER);
+		refreshed |= refreshOneBuff(bot, StatusEffects.SPEED,
+				DockBrain.BUFF_DURATION_SPEED_TICKS, DockBrain.BUFF_SPEED_AMPLIFIER);
+		refreshed |= refreshOneBuff(bot, StatusEffects.FIRE_RESISTANCE,
+				DockBrain.BUFF_DURATION_FIRE_RESISTANCE_TICKS,
+				DockBrain.BUFF_FIRE_RESISTANCE_AMPLIFIER);
+		if (refreshed) {
+			DockMod.LOGGER.info("[Dok] {} refreshed his fight buffs", state.name);
+		}
+	}
+
+	/** Re-apply one buff if it is missing or nearly expired. */
+	private static boolean refreshOneBuff(ServerPlayerEntity bot,
+			RegistryEntry<StatusEffect> effect, int durationTicks, int amplifier) {
+		StatusEffectInstance current = bot.getStatusEffect(effect);
+		int remaining = current == null ? -1 : current.getDuration();
+		if (!DockBrain.shouldRefreshBuff(remaining)) {
+			return false;
+		}
+		bot.addStatusEffect(new StatusEffectInstance(effect, durationTicks, amplifier, false, true));
+		return true;
 	}
 
 	/**
@@ -479,6 +587,33 @@ public final class DockBot {
 		SPAWN_QUEUE.clear();
 		saveBots();
 		return removed;
+	}
+
+	/**
+	 * NEVER-DROP (fix round 3): discard every item entity within 2
+	 * blocks of a bot that just died in the fight. A bot is a player,
+	 * so vanilla drops his whole kit where he fell — 50 mass-spawned
+	 * bots dying would litter the arena with hundreds of items and
+	 * lag the game, exactly what the user complained about. Death
+	 * drops scatter ~1–2 blocks, so a 2-block box around the corpse
+	 * catches them the same tick the death is noticed (END_SERVER_TICK,
+	 * after the world's death handling already spawned them). Edge
+	 * case, accepted: if the real player died within 2 blocks of Dok
+	 * at the same moment, his drops there go too — but the player has
+	 * the auto-restore (DockRestore), so nothing is lost for good.
+	 */
+	private static void discardBotDeathDrops(ServerPlayerEntity bot) {
+		ServerWorld world = bot.getServerWorld();
+		Box box = bot.getBoundingBox().expand(2.0);
+		int discarded = 0;
+		for (ItemEntity drop : world.getEntitiesByClass(ItemEntity.class, box, e -> true)) {
+			drop.discard();
+			discarded++;
+		}
+		if (discarded > 0) {
+			DockMod.LOGGER.info("[Dok] Discarded {} death drop(s) from dead bot {}",
+					discarded, bot.getGameProfile().getName());
+		}
 	}
 
 	/** Count living Dok bots. */
@@ -828,6 +963,16 @@ public final class DockBot {
 					|| !nameOk
 					|| state.handler == null || bot.networkHandler != state.handler
 					|| bot.networkHandler.player != bot) {
+				// NEVER-DROP (fix round 3): a bot that died in the
+				// fight drops his whole kit on the ground (bots are
+				// players) — that litter is the same lag the user
+				// complained about with player drops. Discard his
+				// death drops instantly, before the entry goes away.
+				// (Bots removed by /dock remove never die, so they
+				// never drop — this branch only fires on a real death.)
+				if (bot != null && !bot.isAlive()) {
+					discardBotDeathDrops(bot);
+				}
 				DockMod.LOGGER.warn("[Dok] HARD GUARD: refusing to tick {} (uuid={}, name={}, handlerOk={}) — not a tracked bot, removing entry",
 						bot == null ? "null" : bot.getClass().getSimpleName(),
 						bot == null ? entry.getKey() : bot.getUuid(),
@@ -900,9 +1045,16 @@ public final class DockBot {
 	}
 
 	private static void tickBot(ServerPlayerEntity bot, BotState state, MinecraftServer server, long now) {
+		// Keep the pre-applied fight buffs up (Strength II, Speed II,
+		// Fire Resistance) — re-applied well before expiry, whether
+		// or not Dok has a target right now.
+		refreshBuffs(bot, state);
 		ServerPlayerEntity target = chooseTarget(bot, state, server);
 		if (target == null) {
 			// Nobody to fight: stand down, then wander a little.
+			// Clear the target so the next fight starts with a fresh
+			// human reaction delay.
+			state.currentTargetUuid = null;
 			if (state.eating) {
 				finishEating(bot, state, now, false);
 			}
@@ -913,10 +1065,20 @@ public final class DockBot {
 			wander(bot, state);
 			return;
 		}
+		// NEW TARGET = HUMAN REACTION TIME. A real player needs
+		// 100–250 ms to notice a new target before his first swing,
+		// so Dok waits 2–5 ticks after acquiring (or switching)
+		// targets. He still walks and turns during the window — he
+		// just does not swing yet. tryAttack enforces it.
+		if (!target.getUuid().equals(state.currentTargetUuid)) {
+			state.currentTargetUuid = target.getUuid();
+			state.reactionUntilTick = bot.age
+					+ DockBrain.reactionDelayTicks(bot.getRandom().nextInt(4));
+		}
+		boolean reacting = bot.age < state.reactionUntilTick;
 		Vec3d botPos = bot.getPos();
 		Vec3d targetPos = target.getPos();
 		double dist = botPos.distanceTo(targetPos);
-		boolean targetFleeing = dist > state.lastTargetDist + 0.02;
 		state.lastTargetDist = dist;
 
 		// Aim with bow leading: predict where the target will be when
@@ -967,29 +1129,27 @@ public final class DockBot {
 			swapToOffhand(bot, Items.SHIELD);
 		}
 
-		// REAL healing: retreat + really eat a golden apple (eat ticks,
-		// then vanilla applies the effects). No more faked instant heal.
-		if (!state.eating && !state.smashing
-				&& DockBrain.shouldHeal(bot.getHealth(), bot.getMaxHealth(), now, state.lastHealMs)) {
-			Item apple = findStack(bot, Items.GOLDEN_APPLE) != null
-					? Items.GOLDEN_APPLE : Items.ENCHANTED_GOLDEN_APPLE;
-			if (findStack(bot, apple) != null) {
-				startEating(bot, state, apple, true);
-			}
-		}
-		// Splash healing when hurt (if not already regenerating).
-		if (!state.eating && DockBrain.shouldSplashHeal(bot.getHealth(), bot.getMaxHealth(),
-				bot.hasStatusEffect(StatusEffects.REGENERATION), now, state.lastPotionMs)) {
-			if (throwSplashPotion(bot, state, "minecraft:strong_healing")) {
-				state.lastPotionMs = now;
-			}
+		// ONCE-PER-LIFE REGENERATION (fix round 3 — the user said Dok
+		// never dies, "bahut regeneration ho raha hai"): a bot may
+		// regenerate exactly ONCE in its life — Regeneration I for
+		// 15 seconds (300 ticks), then never again until he respawns.
+		// No golden-apple eating to heal, no splash-healing loop, no
+		// running away to heal: he fights on and dies like a normal
+		// player when the damage keeps coming. A sword must be able
+		// to kill him; he must not die in 1-2 hits either (20 HP).
+		if (!state.regenUsed
+				&& DockBrain.shouldRegenOnce(bot.getHealth(), bot.getMaxHealth())) {
+			bot.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION,
+					DockBrain.REGEN_ONCE_DURATION_TICKS, 0));
+			state.regenUsed = true;
+			DockMod.LOGGER.info("[Dok] {} used his once-per-life regeneration", state.name);
 		}
 		// Real food: cooked beef when hungry — never during a mace smash.
 		if (!state.eating && !state.smashing
 				&& DockBrain.shouldEatFood(bot.getHungerManager().getFoodLevel(),
 						state.smashing, now, state.lastFoodMs)) {
 			if (findStack(bot, Items.COOKED_BEEF) != null) {
-				startEating(bot, state, Items.COOKED_BEEF, false);
+				startEating(bot, state, Items.COOKED_BEEF);
 			}
 		}
 		if (state.eating) {
@@ -1014,23 +1174,28 @@ public final class DockBot {
 				state.lastXpMs = now;
 			}
 		}
-		// Cobweb offence: slow a close, fleeing target.
-		if (DockBrain.shouldPlaceCobweb(dist, targetFleeing, now, state.lastCobwebMs)) {
-			if (placeCobweb(bot, state, target)) {
-				state.lastCobwebMs = now;
-			}
-		}
-		// Cobweb escape: break out when stuck in one.
+		// Cobweb escape only: break out when stuck in one. Dok NEVER
+		// places cobwebs anymore (fix round 3 — the user said he
+		// places them again and again); this only removes a web
+		// someone else put on him.
 		tickCobwebEscape(bot, state);
 
-		// Gap close: ender pearl when far away.
-		if (DockBrain.shouldPearl(dist, now, state.lastPearlMs) && consume(bot, state, Items.ENDER_PEARL)) {
-			Vec3d to = targetPos.subtract(botPos).normalize();
-			double x = targetPos.x - to.x * 3.0;
-			double z = targetPos.z - to.z * 3.0;
-			bot.teleport(bot.getServerWorld(), x, targetPos.y + 0.5, z, Set.of(), bot.getYaw(), 0.0f);
+		// Gap close: THROW a real ender pearl when far away.
+		//
+		// FIX ROUND 3 (user's #1 complaint — "main maar raha toh mere
+		// peeche turant teleport ho raha hai"): the old code called
+		// bot.teleport() directly to 3 blocks from the target, so the
+		// instant Dok was hit at range he appeared behind the player.
+		// Now he throws a real pearl like a player does (see
+		// throwPearlAt): it flies, it can be dodged, and vanilla only
+		// teleports him when it LANDS. Never teleport directly during
+		// combat — the only teleport left in this file is the initial
+		// spawn placement in spawnBot. Not while eating or mid-smash:
+		// a real player cannot throw while his hand is busy.
+		if (!state.eating && !state.smashing
+				&& DockBrain.shouldPearl(dist, now, state.lastPearlMs)
+				&& throwPearlAt(bot, state, target, dist)) {
 			state.lastPearlMs = now;
-			DockMod.LOGGER.info("[Dok] {} pearled to his target", state.name);
 		}
 
 		// Weapon choice for the current PvP mode.
@@ -1041,8 +1206,10 @@ public final class DockBot {
 				smashReady, targetBlocking, crossbowCharged);
 
 		if (state.eating) {
-			// Eating: retreat from the target, no attacking, no bow.
-			moveBot(bot, state, target, dist, true);
+			// Eating (cooked beef, hunger only — never to heal): keep
+			// closing, no attacking, no bow — and NEVER retreat.
+			// Bots do not run away to heal (fix round 3).
+			moveBot(bot, state, target, dist, false);
 			return;
 		}
 
@@ -1050,9 +1217,10 @@ public final class DockBot {
 		// detonates from a safe distance. While it runs, normal melee
 		// pauses (the bot is positioning for the blast) — the state
 		// machine moves the bot itself. Crystal and anchor only ever
-		// run OUTSIDE the protected arena: a blast would crater the
-		// arena floor, so inside the arena these return false and the
-		// bot fights melee instead.
+		// run OUTSIDE the protected arena (and 8 blocks clear of it):
+		// a blast would crater the arena floor, so inside or near
+		// the arena these return false and the bot fights melee
+		// instead (with a chat warning, throttled).
 		if (tickCrystal(bot, state, target, dist, now)
 				|| tickAnchor(bot, state, target, dist, now)) {
 			return;
@@ -1063,8 +1231,10 @@ public final class DockBot {
 			// (potions, food) swaps items around, so a fixed slot may
 			// no longer hold the bow. Item selection always finds it.
 			selectItem(bot, Items.BOW);
-			// Draw the bow, release at full draw.
-			if (state.bowDrawStartTick < 0) {
+			// Draw the bow, release at full draw. No draw before the
+			// reaction window ends — a real player does not start
+			// drawing the instant a new target appears.
+			if (state.bowDrawStartTick < 0 && !reacting) {
 				bot.setCurrentHand(Hand.MAIN_HAND);
 				state.bowDrawStartTick = bot.age;
 			} else if (bot.age - state.bowDrawStartTick >= DockBrain.BOW_DRAW_TICKS
@@ -1079,7 +1249,7 @@ public final class DockBot {
 				// Charged: release to fire.
 				bot.stopUsingItem();
 				state.crossbowChargeStartTick = -1;
-			} else if (!bot.isUsingItem()) {
+			} else if (!bot.isUsingItem() && !reacting) {
 				bot.setCurrentHand(Hand.MAIN_HAND);
 				state.crossbowChargeStartTick = bot.age;
 			} else if (state.crossbowChargeStartTick >= 0
@@ -1098,10 +1268,15 @@ public final class DockBot {
 				state.crossbowChargeStartTick = -1;
 			}
 			// Mace smash: jump on a wind charge, hit on the way down.
-			if (DockBrain.shouldSmash(dist, bot.isOnGround(), now, state.lastSmashMs)
+			// Not during the reaction window — a smash is a committed
+			// move a real player does not start before he has reacted.
+			// The jump is a NORMAL vanilla-height jump (0.42, ~1.25
+			// blocks — fix round 3: the old 0.9 wind-charge leap was
+			// ~5 blocks high, "iska jump itna hai").
+			if (!reacting && DockBrain.shouldSmash(dist, bot.isOnGround(), now, state.lastSmashMs)
 					&& consume(bot, state, Items.WIND_CHARGE)) {
 				selectItem(bot, Items.MACE);
-				bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.9, bot.getVelocity().z));
+				bot.setVelocity(new Vec3d(bot.getVelocity().x, DockBrain.JUMP_VELOCITY, bot.getVelocity().z));
 				state.smashing = true;
 				state.smashStartTick = bot.age;
 				state.lastSmashMs = now;
@@ -1117,7 +1292,12 @@ public final class DockBot {
 					state.smashing = false;
 					DockMod.LOGGER.info("[Dok] {} smash timed out, clearing", state.name);
 				} else if (!bot.isOnGround() && bot.getVelocity().y < 0.0 && dist <= DockBrain.SMASH_HIT_RANGE) {
-					attack(bot, state, target);
+					// The smash hit BYPASSES the vanilla attack-
+					// cooldown gate (see smashHit): the mace's
+					// cooldown is ~33 ticks but the jump only falls
+					// for ~11, so the gated attack() could never
+					// fire before Dok landed.
+					smashHit(bot, state, target);
 					state.smashing = false;
 				} else if (bot.isOnGround() && bot.getVelocity().y <= 0.0) {
 					state.smashing = false;
@@ -1135,18 +1315,25 @@ public final class DockBot {
 				// range and the cooldown is ready, every tick; the
 				// jump-crit is only a bonus on top, never a
 				// replacement for the attack.
-				if (weapon == DockBrain.Weapon.AXE
-						&& DockBrain.shouldShieldBreak(bot.getRandom().nextDouble())) {
-					// Shield-break: axe vs a blocking target (40%
-					// commit chance — otherwise flank with the sword).
-					// Select by ITEM (see the bow branch): a fixed
-					// hotbar slot may no longer hold the weapon after
-					// a potion/food swap.
+				if (weapon == DockBrain.Weapon.AXE) {
+					// Hold the axe STEADILY (fix round 3, R3): the old
+					// code rolled the 40% shield-break chance every
+					// tick whether or not the target was blocking, so
+					// in axe mode the held weapon flipped sword<->axe
+					// on ~48% of ticks — and every switch zeroed the
+					// attack cooldown, so the axe effectively never
+					// landed a hit. The axe is held whenever the axe
+					// is the chosen weapon, blocking or not.
 					selectItem(bot, Items.NETHERITE_AXE);
 				} else if (weapon == DockBrain.Weapon.MACE) {
-					// Mace mode, smash on cooldown: follow up with
-					// the sword between smashes.
-					selectItem(bot, Items.NETHERITE_SWORD);
+					// Hold the MACE (fix round 3, R1 companion): the
+					// old code held the sword here, so in mace mode
+					// the mace only appeared for a fraction of a
+					// second mid-smash — mace mode looked exactly
+					// like sword mode. Between smashes the bot now
+					// swings the mace on the ground like a real
+					// mace player; the smash itself is the bonus.
+					selectItem(bot, Items.MACE);
 				} else {
 					selectItem(bot, Items.NETHERITE_SWORD);
 				}
@@ -1157,7 +1344,9 @@ public final class DockBot {
 				// a crit actually lands.
 				if (!swung && state.critJumpTick < 0
 						&& DockBrain.shouldJumpCrit(dist, bot.isOnGround(), now, state.lastCritMs)) {
-					bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
+					// Vanilla-height jump (0.42, ~1.25 blocks) — a
+					// jump-crit is a normal player jump, not a leap.
+					bot.setVelocity(new Vec3d(bot.getVelocity().x, DockBrain.JUMP_VELOCITY, bot.getVelocity().z));
 					state.critJumpTick = bot.age;
 				} else if (state.critJumpTick >= 0) {
 					if (DockBrain.jumpCritWindowOpen(bot.age - state.critJumpTick,
@@ -1200,8 +1389,9 @@ public final class DockBot {
 	 * (server-side attack has no reach check, so the swing lands from
 	 * 5+ blocks). Returns true while the sequence is running (normal
 	 * melee pauses); false when crystal PvP does not apply (wrong
-	 * mode, target inside the arena, out of range, on cooldown, or
-	 * out of obsidian/crystals) so the bot fights normally instead.
+	 * mode, target inside or within 8 blocks of the arena, out of
+	 * range, on cooldown, or out of obsidian/crystals) so the bot
+	 * fights normally instead.
 	 * The sequence moves the bot itself (walk in to place, back away
 	 * to detonate). Retries are bounded (3 per step) and a failure
 	 * resets the machine instead of looping forever.
@@ -1210,9 +1400,31 @@ public final class DockBot {
 			ServerPlayerEntity target, double dist, long now) {
 		ServerWorld world = bot.getServerWorld();
 		if (state.crystalStep == 0) {
-			boolean inArena = DockArena.isNearProtected(target.getBlockPos(), 2);
+			// ARENA BAN, made consistent (fix round 3, C1+C2): the
+			// attempt gate used to refuse only within margin 2 of
+			// the protection circle, but DockMod blocks crystal USE
+			// within BLAST_MARGIN 8 of the arena and discards crystal
+			// entities within margin 8 — so in the ~6-block band
+			// outside the wall the bot placed obsidian, failed the
+			// crystal step 3x, reset, and retried every 8 s forever.
+			// The gate now uses the same 8-block margin, so the
+			// sequence never starts where it cannot finish. Crystal
+			// PvP genuinely works 9+ blocks outside the wall.
+			boolean nearArena = DockArena.isNearProtected(target.getBlockPos(), DockArena.BLAST_MARGIN);
+			if (nearArena && DockPvpMode.usesCrystal(CURRENT_MODE)
+					&& dist >= DockBrain.CRYSTAL_MIN_RANGE && dist <= DockBrain.CRYSTAL_MAX_RANGE
+					&& target.isOnGround()) {
+				// Chat feedback EVERY time the mode is on but the
+				// arena bans the blast (throttled to once per 10 s,
+				// not every tick) — the old code only mentioned it
+				// once, at /dock mode time.
+				if (now - state.lastArenaWarnMs >= 10000) {
+					state.lastArenaWarnMs = now;
+					target.sendMessage(Text.literal("§eDok: crystal PvP is off inside/near the arena (a blast would crater it) — fighting melee. Step 9+ blocks outside the wall for crystals."), false);
+				}
+			}
 			if (!DockBrain.shouldAttemptCrystal(CURRENT_MODE, dist, target.isOnGround(),
-					inArena, now, state.lastCrystalMs)) {
+					nearArena, now, state.lastCrystalMs)) {
 				return false;
 			}
 			if (findStack(bot, Items.OBSIDIAN) == null || findStack(bot, Items.END_CRYSTAL) == null) {
@@ -1322,11 +1534,24 @@ public final class DockBot {
 			ServerPlayerEntity target, double dist, long now) {
 		ServerWorld world = bot.getServerWorld();
 		if (state.anchorStep == 0) {
-			boolean inArena = DockArena.isNearProtected(target.getBlockPos(), 2);
+			// ARENA BAN, made consistent (fix round 3, C1+C2 — same
+			// as crystal: the gate used margin 2, DockMod blocks
+			// anchor use within BLAST_MARGIN 8). The sequence never
+			// starts where it cannot finish; anchor PvP genuinely
+			// works 9+ blocks outside the wall.
+			boolean nearArena = DockArena.isNearProtected(target.getBlockPos(), DockArena.BLAST_MARGIN);
 			boolean anchorExplodes = world.getRegistryKey() == World.OVERWORLD
 					|| world.getRegistryKey() == World.END;
+			if (nearArena && DockPvpMode.usesAnchor(CURRENT_MODE)
+					&& dist >= DockBrain.ANCHOR_MIN_RANGE && dist <= DockBrain.ANCHOR_MAX_RANGE
+					&& target.isOnGround()) {
+				if (now - state.lastArenaWarnMs >= 10000) {
+					state.lastArenaWarnMs = now;
+					target.sendMessage(Text.literal("§eDok: anchor PvP is off inside/near the arena (a blast would crater it) — fighting melee. Step 9+ blocks outside the wall for anchors."), false);
+				}
+			}
 			if (!DockBrain.shouldAttemptAnchor(CURRENT_MODE, dist, target.isOnGround(),
-					inArena, bot.getHealth(), bot.getMaxHealth(),
+					nearArena, bot.getHealth(), bot.getMaxHealth(),
 					anchorExplodes, now, state.lastAnchorMs)) {
 				return false;
 			}
@@ -1421,7 +1646,14 @@ public final class DockBot {
 		state.lastAnchorMs = now;
 	}
 
-	/** Best block to place obsidian/anchor on: air with air above, next to the target, closest to the bot. */
+	/** Best block to place obsidian/anchor on: air with air above, next to the target, closest to the bot.
+	 * Fix round 3 (C3): the spot must ALSO have a solid block below
+	 * (placeBlockAt hits the block below with face UP — against air
+	 * the placement fails 3x and the sequence resets) AND the 1x2
+	 * column above it must be free of entities as well as blocks
+	 * (EndCrystalItem.useOnBlock FAILS when any entity intersects
+	 * that box — the old code happily picked the spot the target or
+	 * Dok himself was standing on). */
 	private static BlockPos findPlacementPos(ServerWorld world, BlockPos targetPos, BlockPos botPos) {
 		BlockPos best = null;
 		double bestDist = Double.MAX_VALUE;
@@ -1432,6 +1664,20 @@ public final class DockBot {
 				}
 				BlockPos at = targetPos.add(dx, 0, dz);
 				if (!world.getBlockState(at).isAir() || !world.getBlockState(at.up()).isAir()) {
+					continue;
+				}
+				// Solid ground below (something to place against).
+				BlockPos below = at.down();
+				if (world.getBlockState(below).isAir()
+						|| world.getBlockState(below).getCollisionShape(world, below).isEmpty()) {
+					continue;
+				}
+				// The 1x2 column above must be free of entities
+				// (target / Dok standing over the spot breaks the
+				// crystal placement, and the anchor the same way).
+				Box column = new Box(at.getX(), at.getY() + 1, at.getZ(),
+						at.getX() + 1, at.getY() + 3, at.getZ() + 1);
+				if (!world.getEntitiesByClass(Entity.class, column, e -> true).isEmpty()) {
 					continue;
 				}
 				double d = at.getSquaredDistance(botPos);
@@ -1481,8 +1727,10 @@ public final class DockBot {
 
 	// ---- Real eating --------------------------------------------------------------------------
 
-	/** Start a REAL eat action: select the food, raise it, eat ticks run on the server. */
-	private static void startEating(ServerPlayerEntity bot, BotState state, Item food, boolean isHeal) {
+	/** Start a REAL eat action: select the food, raise it, eat ticks run on the server.
+	 * Only ever called for cooked beef (hunger) — bots never eat to heal anymore
+	 * (fix round 3), so there is no heal flag on this method at all. */
+	private static void startEating(ServerPlayerEntity bot, BotState state, Item food) {
 		if (!selectItem(bot, food)) {
 			return;
 		}
@@ -1490,7 +1738,6 @@ public final class DockBot {
 		state.eating = true;
 		state.eatStartTick = bot.age;
 		state.eatItem = food;
-		state.eatIsHeal = isHeal;
 		DockMod.LOGGER.info("[Dok] {} started eating {}", state.name, Registries.ITEM.getId(food));
 	}
 
@@ -1508,19 +1755,11 @@ public final class DockBot {
 			// the food's effects ourselves. Logged, not silent.
 			bot.stopUsingItem();
 			if (consume(bot, state, state.eatItem)) {
-				if (state.eatIsHeal) {
-					boolean enchanted = state.eatItem == Items.ENCHANTED_GOLDEN_APPLE;
-					bot.addStatusEffect(new StatusEffectInstance(StatusEffects.REGENERATION,
-							enchanted ? 400 : 100, 1));
-					bot.addStatusEffect(new StatusEffectInstance(StatusEffects.ABSORPTION, 2400, 0));
-					if (enchanted) {
-						bot.addStatusEffect(new StatusEffectInstance(StatusEffects.RESISTANCE, 6000, 0));
-						bot.addStatusEffect(new StatusEffectInstance(StatusEffects.FIRE_RESISTANCE, 6000, 0));
-					}
-					bot.heal(4.0f);
-				} else {
-					bot.getHungerManager().add(8, 0.8f);
-				}
+				// Hunger only: the only food a bot ever eats now is
+				// cooked beef. No golden-apple effects, no instant
+				// heal — the enchanted-apple 5-minute Resistance /
+				// Regeneration II effect is gone (fix round 3).
+				bot.getHungerManager().add(8, 0.8f);
 			}
 			DockMod.LOGGER.info("[Dok] {} real-eat fallback applied for {} (vanilla use-tick did not finish)",
 					state.name, Registries.ITEM.getId(state.eatItem));
@@ -1529,9 +1768,7 @@ public final class DockBot {
 	}
 
 	private static void finishEating(ServerPlayerEntity bot, BotState state, long now, boolean finished) {
-		if (finished && state.eatIsHeal) {
-			state.lastHealMs = now;
-		} else if (finished) {
+		if (finished) {
 			state.lastFoodMs = now;
 		}
 		state.eating = false;
@@ -1539,7 +1776,7 @@ public final class DockBot {
 		state.eatItem = null;
 	}
 
-	// ---- Throwables / cobwebs ----------------------------------------------------------------------
+	// ---- Throwables ----------------------------------------------------------------------
 
 	/** Throw a splash potion at Dok's own feet (self-buff / self-heal). */
 	private static boolean throwSplashPotion(ServerPlayerEntity bot, BotState state, String potionId) {
@@ -1567,25 +1804,42 @@ public final class DockBot {
 		return true;
 	}
 
-	/** Place a cobweb at the target's feet to slow a fleeing target. */
-	private static boolean placeCobweb(ServerPlayerEntity bot, BotState state, ServerPlayerEntity target) {
-		if (findStack(bot, Items.COBWEB) == null) {
+	/**
+	 * Throw a REAL ender pearl at the target, like a player does.
+	 * The pearl is a thrown entity: it flies in an arc, the target
+	 * can move away while it is in the air, and vanilla teleports Dok
+	 * only when it LANDS (plus the usual pearl fall damage). The
+	 * item's own use() call creates the entity, plays the sound,
+	 * applies the 20-tick pearl cooldown and consumes one pearl — so
+	 * this must NOT also call consume() (that would eat two pearls).
+	 * The throw is lobbed: aim above the target's predicted position
+	 * (see {@link DockBrain#pearlAimUp}) so the pearl arcs down near
+	 * them instead of thudding into the ground halfway there.
+	 */
+	private static boolean throwPearlAt(ServerPlayerEntity bot, BotState state,
+			ServerPlayerEntity target, double dist) {
+		if (findStack(bot, Items.ENDER_PEARL) == null) {
 			return false;
 		}
-		BlockPos at = target.getBlockPos();
-		ServerWorld world = bot.getServerWorld();
-		if (!world.getBlockState(at).isAir()) {
+		if (!selectItem(bot, Items.ENDER_PEARL)) {
 			return false;
 		}
-		if (world.setBlockState(at, net.minecraft.block.Blocks.COBWEB.getDefaultState())) {
-			consume(bot, state, Items.COBWEB);
-			DockMod.LOGGER.info("[Dok] {} webbed {}", state.name, target.getName().getString());
-			return true;
-		}
-		return false;
+		double lead = DockBrain.leadTicks(dist);
+		double[] predicted = DockBrain.predictPosition(
+				target.getPos().x, target.getEyePos().y, target.getPos().z,
+				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead);
+		double aimUp = DockBrain.pearlAimUp(dist);
+		aimAt(bot, new Vec3d(predicted[0], predicted[1] + aimUp, predicted[2]));
+		bot.getMainHandStack().use(bot.getServerWorld(), bot, Hand.MAIN_HAND);
+		DockMod.LOGGER.info("[Dok] {} threw an ender pearl at his target", state.name);
+		return true;
 	}
 
-	/** Escape routine when Dok is stuck inside a cobweb. */
+	/**
+	 * Escape routine when Dok is stuck inside a cobweb. This only
+	 * ever REMOVES a web someone else placed on him — Dok never
+	 * places cobwebs (fix round 3). The jump out is vanilla-height.
+	 */
 	private static void tickCobwebEscape(ServerPlayerEntity bot, BotState state) {
 		ServerWorld world = bot.getServerWorld();
 		boolean inCobweb = world.getBlockState(bot.getBlockPos()).isOf(net.minecraft.block.Blocks.COBWEB);
@@ -1597,7 +1851,7 @@ public final class DockBot {
 		if (DockBrain.shouldEscapeCobweb(true, state.cobwebTicks)) {
 			// Break the web under him, then jump clear.
 			world.setBlockState(bot.getBlockPos(), net.minecraft.block.Blocks.AIR.getDefaultState());
-			bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.5, bot.getVelocity().z));
+			bot.setVelocity(new Vec3d(bot.getVelocity().x, DockBrain.JUMP_VELOCITY, bot.getVelocity().z));
 			state.cobwebTicks = 0;
 			DockMod.LOGGER.info("[Dok] {} broke out of a cobweb", state.name);
 		}
@@ -1627,19 +1881,58 @@ public final class DockBot {
 		}
 		bot.attack(target);
 		bot.resetLastAttackedTicks();
+		// W-tap (reference: BotNavigation.startWtap / wtapActive): after
+		// landing a hit on a player, release sprint for a couple of
+		// ticks so the next sprint re-engages — the knockback reset a
+		// real player gets from tapping W after each hit. moveBot
+		// consumes the flag. Crystals are not players: no W-tap there.
+		if (target instanceof PlayerEntity) {
+			state.wtapTicksLeft = DockBrain.WTAP_TICKS;
+		}
 		return true;
+	}
+
+	/**
+	 * The mace-smash hit. This BYPASSES the vanilla attack-cooldown
+	 * gate on purpose (fix round 3, R1 — proven from the 1.21.1
+	 * server bytecode by Agent B): Player.tick() resets the attack
+	 * cooldown whenever the held item changes, and the mace's attack
+	 * speed is 0.6/s (~33-tick cooldown), but the wind-charge jump
+	 * lasts ~22 ticks with only ~11 falling — so the cooldown-gated
+	 * attack() could never fire before Dok landed, and the smash
+	 * could never land at all. The 4 s smash cooldown (lastSmashMs)
+	 * is the rate limit instead, and the smash costs a wind charge.
+	 * Same hit + W-tap bookkeeping as attack(), just without the
+	 * cooldown gate.
+	 */
+	private static void smashHit(ServerPlayerEntity bot, BotState state, Entity target) {
+		if (bot.isUsingItem()) {
+			bot.stopUsingItem();
+		}
+		bot.attack(target);
+		bot.resetLastAttackedTicks();
+		if (target instanceof PlayerEntity) {
+			state.wtapTicksLeft = DockBrain.WTAP_TICKS;
+		}
+		DockMod.LOGGER.info("[Dok] {} landed a mace smash on {}", state.name,
+				target instanceof PlayerEntity p ? p.getName().getString() : target.getType().toString());
 	}
 
 	/** Swing at the target if he is in melee range and the cooldown is ready. */
 	private static boolean tryAttack(ServerPlayerEntity bot, BotState state,
 			PlayerEntity target, double dist) {
-		if (dist > DockBrain.MELEE_RANGE) {
+		// Human reaction (no first swing until the reaction window
+		// after acquiring this target has ended) + melee reach.
+		if (!DockBrain.canMeleeAttack(dist, bot.age, state.reactionUntilTick)) {
 			return false;
 		}
 		return attack(bot, state, target);
 	}
 
-	/** Smooth aim: turn toward the predicted eye position, at most 25°/tick. */
+	/** Smooth aim: turn toward the predicted eye position, at most 25°/tick yaw
+	 * and 15°/tick pitch — the head turns over several ticks like a
+	 * real player's mouse, it never snaps. (Yaw was already smoothed;
+	 * pitch used to snap instantly — fix round 3.) */
 	private static void aimAt(ServerPlayerEntity bot, Vec3d eyePos) {
 		Vec3d from = bot.getEyePos();
 		double dx = eyePos.x - from.x;
@@ -1651,7 +1944,9 @@ public final class DockBot {
 		bot.setHeadYaw((float) newYaw);
 		double horizontal = Math.sqrt(dx * dx + dz * dz);
 		double pitch = -Math.toDegrees(Math.atan2(dy, horizontal));
-		bot.setPitch((float) pitch);
+		double newPitch = DockBrain.turnPitch(bot.getPitch(), pitch,
+				DockBrain.TURN_MAX_STEP_PITCH_DEGREES);
+		bot.setPitch((float) newPitch);
 	}
 
 	/** Idle wander: drift to a random point within ~10 blocks of home. */
@@ -1674,8 +1969,30 @@ public final class DockBot {
 		aimAt(bot, new Vec3d(state.wanderTarget.x, bot.getEyePos().y, state.wanderTarget.z));
 		bot.move(MovementType.SELF, forward.multiply(0.12));
 		if (bot.horizontalCollision && bot.isOnGround()) {
-			bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
+			// Rate-limited auto-jump (float fix): never hop every tick.
+			tryAutoJump(bot, state);
 		}
+	}
+
+	/**
+	 * One vanilla-height automatic jump (wall / stuck recovery).
+	 * Rate-limited to one per {@link DockBrain#AUTO_JUMP_COOLDOWN_TICKS}
+	 * ticks and only from the ground — the old code jumped every tick
+	 * the bot touched a wall (or the player he was pressing into),
+	 * so he hovered slightly airborne ("halka sa hawa mein hai") and
+	 * every onGround gate (smash, jump-crit) failed most of the time.
+	 * Deliberate jumps (mace smash, jump-crit) do NOT use this — they
+	 * have their own cooldowns.
+	 */
+	private static void tryAutoJump(ServerPlayerEntity bot, BotState state) {
+		if (!bot.isOnGround()) {
+			return;
+		}
+		if (!DockBrain.shouldAutoJump(bot.age - state.lastAutoJumpTick)) {
+			return;
+		}
+		bot.setVelocity(new Vec3d(bot.getVelocity().x, DockBrain.JUMP_VELOCITY, bot.getVelocity().z));
+		state.lastAutoJumpTick = bot.age;
 	}
 
 	/** Strafe + approach movement, applied with a collision-aware move. */
@@ -1687,11 +2004,31 @@ public final class DockBot {
 			return;
 		}
 		Vec3d forward = to.normalize();
-		// Perpendicular strafe direction, flipping every so often.
-		Vec3d strafe = new Vec3d(-forward.z, 0.0, forward.x).multiply(state.strafeDir);
-		if (bot.age % DockBrain.STRAFE_FLIP_TICKS == 0) {
-			state.strafeDir = DockBrain.strafeDirection(bot.age);
+		// TIME-BOXED STRAFING (fix round 3, reference:
+		// BotNavigation.updateStrafe — 8 + random * 11 ticks per
+		// burst, then flip). The old code flipped every 30 ticks on
+		// the dot, so Dok orbited like a metronome. Now he strafes in
+		// short 8–18 tick bursts and sometimes pauses between them
+		// to run straight — a real player strafes in bursts, he does
+		// not circle forever. Strafe is still only a sideways dodge
+		// added to forward motion, never a replacement for it (see
+		// the circling-bug fix below).
+		double strafeAmount = dist <= DockBrain.MELEE_RANGE ? 0.3 : 0.6;
+		if (state.strafePauseTicksLeft > 0) {
+			// Pause between bursts: run straight, no sideways dodge.
+			state.strafePauseTicksLeft--;
+			strafeAmount = 0.0;
+		} else {
+			if (state.strafeTicksLeft <= 0) {
+				state.strafeDir = -state.strafeDir;
+				state.strafeTicksLeft = DockBrain.strafeBurstTicks(bot.getRandom().nextInt(11));
+				if (DockBrain.shouldStrafePause(bot.getRandom().nextDouble())) {
+					state.strafePauseTicksLeft = DockBrain.strafePauseTicks(bot.getRandom().nextInt(5));
+				}
+			}
+			state.strafeTicksLeft--;
 		}
+		Vec3d strafe = new Vec3d(-forward.z, 0.0, forward.x).multiply(state.strafeDir);
 		// FIX (circling bug): the old code stopped closing in at 2.5
 		// blocks (forward 0 in the 1.5–2.5 band) and only strafed —
 		// so the bot orbited the player at ~2 blocks forever,
@@ -1702,10 +2039,16 @@ public final class DockBot {
 		// motion, never a replacement for it — and it is weaker in
 		// melee (a dodge) than at range.
 		double forwardAmount = retreating ? -1.0 : (dist > 1.2 ? 1.0 : -0.6);
-		boolean sprint = !retreating && DockBrain.shouldSprint(dist);
+		// W-TAP: for 2 ticks after landing a hit, sprint is released
+		// (see attack()) so the next sprint re-engages — the
+		// knockback reset a real player gets from tapping W.
+		boolean wtapping = state.wtapTicksLeft > 0;
+		if (wtapping) {
+			state.wtapTicksLeft--;
+		}
+		boolean sprint = !retreating && !wtapping && DockBrain.shouldSprint(dist);
 		bot.setSprinting(sprint);
 		double speed = sprint ? 0.28 : 0.20; // blocks per tick
-		double strafeAmount = dist <= DockBrain.MELEE_RANGE ? 0.3 : 0.6;
 		Vec3d delta = forward.multiply(forwardAmount * speed).add(strafe.multiply(strafeAmount * speed));
 		bot.move(MovementType.SELF, delta);
 
@@ -1714,26 +2057,31 @@ public final class DockBot {
 			bot.setVelocity(new Vec3d(bot.getVelocity().x,
 					Math.max(bot.getVelocity().y, 0.4), bot.getVelocity().z));
 		}
-		// Bunny-hop: jump while sprinting on the ground — never mid-smash.
-		if (DockBrain.shouldBunnyHop(sprint, bot.isOnGround(), state.smashing)) {
-			bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
-		}
+		// NO bunny-hop anymore (fix round 3 — removed): the old code
+		// hopped every tick while sprinting on the ground, so Dok was
+		// almost never actually on the ground — he hovered slightly
+		// airborne, and the smash / jump-crit onGround gates failed
+		// most of the time. A sprinting bot now stays grounded like
+		// a normal sprinting player (R2: the smash window stays
+		// grounded in the 2–7 band too).
 		// Stuck detection: barely moved while trying to move → jump and
 		// strafe the other way instead of pushing into the wall forever.
 		if (bot.age - state.lastPosTick >= DockBrain.STUCK_TICKS) {
 			double moved = bot.getPos().distanceTo(state.lastPos);
 			if (DockBrain.isStuck(moved, DockBrain.STUCK_TICKS) && !state.smashing) {
 				state.strafeDir = -state.strafeDir;
-				bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
+				tryAutoJump(bot, state);
 				DockMod.LOGGER.info("[Dok] {} stuck — flipping strafe and jumping", state.name);
 			}
 			state.lastPos = bot.getPos();
 			state.lastPosTick = bot.age;
 		}
-		// Wall jump (kept from before): if a wall blocks the way, jump
-		// it instead of pushing into it forever. Never during a smash.
+		// Wall jump: if a wall blocks the way, jump it instead of
+		// pushing into it forever. Rate-limited (tryAutoJump) so
+		// pressing into the player does not hop every tick. Never
+		// during a smash.
 		if (bot.horizontalCollision && bot.isOnGround() && !state.smashing) {
-			bot.setVelocity(new Vec3d(bot.getVelocity().x, 0.42, bot.getVelocity().z));
+			tryAutoJump(bot, state);
 		}
 	}
 }
