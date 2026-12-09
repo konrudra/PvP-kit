@@ -63,11 +63,12 @@ and 26.4** — pick the file that matches your game version.
   pool is configured).
 - **Dok fights properly now:** axe vs shields (shield-break),
   sword/axe jump crits, bow with aim prediction, crossbow, revenge
-  targeting, smart navigation, retreat + real eating and healing,
-  splash potions, XP-bottle armour mending, human-like movement
-  (smooth turning, reaction delay, time-boxed strafing, W-tap,
-  sprint and walk, normal vanilla-height jump, no floating), no
-  auto-teleport — he throws a real ender pearl instead — and no
+  targeting, smart navigation, real eating when hungry,
+  once-per-life regeneration (no eating to heal, no running away
+  to heal), splash potions, XP-bottle armour mending, human-like
+  movement (smooth turning, reaction delay, time-boxed strafing,
+  W-tap, sprint and walk, normal vanilla-height jump, no floating),
+  no auto-teleport — he throws a real ender pearl instead — and no
   cobwebs from Dok, ever. Potions are already active before the
   fight: Strength II + Speed II for 3 minutes and Fire Resistance
   I for 5 minutes on Dok, refreshed before they run out.
@@ -115,7 +116,8 @@ Quick Charge III), shield, elytra (player only), full netherite
 armour (Protection IV), 64 ender pearls, 64 golden apples, 1
 enchanted golden apple, 4 totems, 64 wind charges, 64 steak, 64
 arrows, 64 cobblestone, 16 cobwebs, 16 XP bottles, 1 water bucket,
-1 firework rocket (player only, for elytra flight), 9× Strength II,
+1 firework rocket (player only, for elytra flight), 16 end crystals,
+64 obsidian, 1 spawner (for crystal PvP practice), 9× Strength II,
 8× Speed II, 3× Instant Health II splash potions.
 
 ## Dok — the fighting bot
@@ -131,8 +133,9 @@ charges and potions in his inventory. He strafes while attacking,
 sprints and walks, jumps at normal player height, shoots his bow
 with aim prediction, uses the crossbow at range, picks the axe
 against shields, lands sword/axe jump crits, throws a real ender
-pearl to close distance (never an auto-teleport), really eats and
-heals when low (retreating while he does), throws splash potions,
+pearl to close distance (never an auto-teleport), really eats steak
+when hungry, regenerates once per life (15 seconds, Regeneration I
+— no eating to heal, no running away to heal), throws splash potions,
 blocks with his shield (timed against incoming attacks and mace
 threats), raises it against mace attacks, and mace-smashes from
 a wind-charge jump — then lands and keeps fighting on foot.
@@ -190,4 +193,4 @@ tab list (fake-player side
 effect). Random skins need pre-signed Mojang texture properties in
 `config/pvpkit/skins.json`; with an empty pool, bots copy the
 spawner's skin — a server-side mod cannot serve an arbitrary skin
-PNG. Unit tests: 404/404 per version.
+PNG. Unit tests: 409/409 per version.

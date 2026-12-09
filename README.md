@@ -121,7 +121,8 @@ moves into your offhand if it is free):
 - **Consumables:** 64 ender pearls, 64 golden apples, 1 enchanted golden
   apple, 4 totems of undying, 64 wind charges, 64 steak, 64 arrows,
   64 cobblestone, 16 cobwebs, 16 XP bottles, 1 water bucket,
-  1 firework rocket (player only, for elytra flight)
+  1 firework rocket (player only, for elytra flight), 16 end crystals,
+  64 obsidian, 1 spawner (for crystal PvP practice)
 - **Splash potions:** 9× Strength II, 8× Speed II, 3× Instant Health II
 
 ## 2. Dok — the fighting bot
@@ -170,9 +171,11 @@ immediately, no empty hands, no unequipped gear:**
 - **Ender pearl** to close the distance when far away (over ~18 blocks)
   — a real thrown pearl, never an auto-teleport: he never teleports
   behind you on his own
-- **Really eats a golden apple** (with retreat) when his HP drops
-  below 30%, **really eats steak** when hungry, and **throws splash
-  potions** (strength, speed, healing) and **XP bottles** to mend his
+- **Heals like a normal player:** Regeneration I for 15 seconds,
+  exactly **once per life** — no golden-apple eating to heal, no
+  splash-healing loop, no running away to heal, so a sword can
+  kill him. **Really eats steak** when hungry, and **throws splash
+  potions** (strength, speed) and **XP bottles** to mend his
   armour — no faked instant heals
 - **Potions active from the start:** Strength II + Speed II for
   3 minutes and Fire Resistance I for 5 minutes, already applied
@@ -355,7 +358,7 @@ On a normal machine, Gradle + Fabric Loom (`build.gradle`,
 for the kit spec data (every item, every enchantment level, potion
 counts, the elytra), the 10-second cooldown logic, Dok's fight
 decisions (weapon choice and scoring, bow prediction, jump crits,
-pearl, heal, totem, food, potions, cobweb, XP bottles, targeting and
+pearl, once-per-life regen, totem, food, potions, cobweb, XP bottles, targeting and
 revenge, navigation, shield-break, realism toggles, speed and
 wander), and the v2 features (max 50 bots per spawn, colosseum arena,
 shop name). Run by every build script; they need no game.
@@ -364,7 +367,7 @@ shop name). Run by every build script; they need no game.
 
 - **Not tested in-game by the author yet** — please test and report
   issues on GitHub. The code compiles and the unit tests pass
-  (404/404 per version).
+  (409/409 per version).
 - **Dok's skin:** with an empty skin pool he wears the spawner's skin
   (copied from their profile). If the spawner has no skin (default
   Steve), Dok is Steve. Random skins need pre-signed Mojang texture
