@@ -173,6 +173,13 @@ public final class DockBot {
 		int lastTargetSwingTick = -100000;
 		/** Target's attack cooldown progress last tick (to spot a swing). */
 		float lastTargetCd = 1.0f;
+		/** Target cache: last re-scan tick + cached target (see cachedTarget). */
+		ServerPlayerEntity cachedTarget = null;
+		int cachedTargetTick = -1000;
+		/** Last tick the fight buffs were checked (once a second, not every tick). */
+		int lastBuffCheckTick = -1000;
+		/** Scratch array for the aim prediction (no per-tick allocation). */
+		final double[] aimScratch = new double[3];
 		/** Stuck detection anchor. */
 		Vec3d lastPos;
 		int lastPosTick = 0;
@@ -405,7 +412,6 @@ public final class DockBot {
 		if (isMain) {
 			shineDok(server, bot);
 		}
-		saveBots();
 		DockMod.LOGGER.info("[Dok] Spawned bot {} (main={})", name, isMain);
 		return bot;
 	}
@@ -588,7 +594,6 @@ public final class DockBot {
 			BOTS.remove(uuid);
 		}
 		SPAWN_QUEUE.clear();
-		saveBots();
 		return removed;
 	}
 
@@ -735,74 +740,12 @@ public final class DockBot {
 		}
 	}
 
-	// ---- Persistence -------------------------------------------------------------------
-
-	private static void saveBots() {
-		List<DockPersistence.BotRecord> records = new ArrayList<>();
-		for (BotState state : BOTS.values()) {
-			if (state == null || state.bot == null || !state.bot.isAlive()) {
-				continue;
-			}
-			Vec3d pos = new Vec3d(state.bot.getX(), state.bot.getY(), state.bot.getZ());
-			String worldId = state.bot.getEntityWorld().getRegistryKey().getValue().toString();
-			records.add(new DockPersistence.BotRecord(state.name, state.isMain, worldId,
-					pos.x, pos.y, pos.z));
-		}
-		DockPersistence.save(records);
-	}
-
-	/** Restore scheduling: set by DockMod on server start, drained in onServerTick. */
-	private static boolean restoreScheduled = false;
-	private static long restoreAtMs = 0;
-	private static int restoreAttempts = 0;
-
-	/** Schedule a delayed bot restore (server just started). */
-	public static void scheduleRestore(MinecraftServer server) {
-		restoreScheduled = true;
-		restoreAtMs = System.currentTimeMillis() + 5000;
-		restoreAttempts = 0;
-	}
-
-	private static void tryRestore(MinecraftServer server) {
-		restoreAttempts++;
-		ServerWorld world = server.getOverworld();
-		if (world == null) {
-			if (restoreAttempts < 5) {
-				restoreAtMs = System.currentTimeMillis() + 5000;
-				DockMod.LOGGER.info("[Dok] Restore waiting for the overworld (attempt {})", restoreAttempts);
-			} else {
-				restoreScheduled = false;
-				DockMod.LOGGER.warn("[Dok] Restore gave up: overworld never became ready");
-			}
-			return;
-		}
-		restoreScheduled = false;
-		String overworldId = world.getRegistryKey().getValue().toString();
-		List<DockPersistence.BotRecord> records = DockPersistence.load();
-		int restored = 0;
-		for (DockPersistence.BotRecord record : records) {
-			if (!overworldId.equals(record.world())) {
-				DockMod.LOGGER.warn("[Dok] Skipping restore of {}: world {} is not loaded",
-						record.name(), record.world());
-				continue;
-			}
-			if (livingNames().contains(record.name())) {
-				continue;
-			}
-			List<Property> skin = new ArrayList<>();
-			DockSkinPool.SkinEntry entry = DockSkinPool.randomPick(new java.util.Random(world.getRandom().nextLong()));
-			if (entry != null) {
-				skin.add(new Property("textures", entry.value(), entry.signature()));
-			}
-			ServerPlayerEntity bot = spawnBot(server, world,
-					new Vec3d(record.x(), record.y(), record.z()), 0.0f,
-					record.name(), record.main(), skin);
-			if (bot != null) {
-				restored++;
-			}
-		}
-		DockMod.LOGGER.info("[Dok] Restored {} bot(s) from the last session", restored);
-	}
+	// No bot persistence: bots are NEVER saved or restored.
+	// The old saveBots / scheduleRestore / tryRestore path was
+	// removed — it resurrected bots in every fresh world (the list
+	// lived in the global run dir, shared across worlds). Bots
+	// spawn ONLY on the user's command (/dock spawn, /dock npc,
+	// or right-clicking the spawn NPC).
 
 	// ---- Targeting -------------------------------------------------------------------------
 
@@ -810,6 +753,33 @@ public final class DockBot {
 	 * Pick the target: nearest real (non-bot) player within 48 blocks,
 	 * preferring the last attacker (revenge, 30 s memory).
 	 */
+
+	/**
+	 * Target cache (lighter per-tick load): the full player-list
+	 * re-scan runs at most every 3 ticks per bot. A cached target is
+	 * only reused while it is still alive, still a real player, and
+	 * still within range — otherwise we rescan immediately. 3 ticks
+	 * (150 ms) sits inside the bot's normal 2–5 tick reaction delay,
+	 * so fights feel identical, while 50 bots stop re-scanning the
+	 * whole player list every single tick.
+	 */
+	private static ServerPlayerEntity cachedTarget(ServerPlayerEntity bot, BotState state, MinecraftServer server) {
+		if (bot.age - state.cachedTargetTick < 3) {
+			ServerPlayerEntity cached = state.cachedTarget;
+			if (cached == null) {
+				return null;
+			}
+			if (cached.isAlive() && !BOTS.containsKey(cached.getUuid())
+					&& new Vec3d(bot.getX(), bot.getY(), bot.getZ()).distanceTo(new Vec3d(cached.getX(), cached.getY(), cached.getZ())) <= DockBrain.TARGET_RANGE) {
+				return cached;
+			}
+		}
+		ServerPlayerEntity target = chooseTarget(bot, state, server);
+		state.cachedTarget = target;
+		state.cachedTargetTick = bot.age;
+		return target;
+	}
+
 	private static ServerPlayerEntity chooseTarget(ServerPlayerEntity bot,
 			BotState state, MinecraftServer server) {
 		// Revenge memory: whoever hit Dok last is remembered.
@@ -945,7 +915,7 @@ public final class DockBot {
 
 	/**
 	 * Called every server tick (END_SERVER_TICK). Drains the staggered
-	 * spawn queue, restores bots after a restart, and drives every Dok bot:
+	 * spawn queue, drives every Dok bot:
 	 * target, strafe, sprint, weapon, bow, crossbow, mace smash, pearl,
 	 * heal, totem, potions, food, cobwebs, XP bottles.
 	 *
@@ -965,9 +935,6 @@ public final class DockBot {
 	 */
 	public static void onServerTick(MinecraftServer server) {
 		drainSpawnQueue(server);
-		if (restoreScheduled && System.currentTimeMillis() >= restoreAtMs) {
-			tryRestore(server);
-		}
 		if (BOTS.isEmpty()) {
 			return;
 		}
@@ -1070,8 +1037,13 @@ public final class DockBot {
 		// Keep the pre-applied fight buffs up (Strength II, Speed II,
 		// Fire Resistance) — re-applied well before expiry, whether
 		// or not Dok has a target right now.
-		refreshBuffs(bot, state);
-		ServerPlayerEntity target = chooseTarget(bot, state, server);
+		// Fight buffs last minutes and only refresh below 600 ticks
+		// remaining — checking once a second is plenty (was every tick).
+		if (bot.age - state.lastBuffCheckTick >= 20) {
+			state.lastBuffCheckTick = bot.age;
+			refreshBuffs(bot, state);
+		}
+		ServerPlayerEntity target = cachedTarget(bot, state, server);
 		if (target == null) {
 			// Nobody to fight: stand down, then wander a little.
 			// Clear the target so the next fight starts with a fresh
@@ -1106,10 +1078,10 @@ public final class DockBot {
 		// Aim with bow leading: predict where the target will be when
 		// the arrow arrives, and turn smoothly toward that point.
 		double lead = DockBrain.leadTicks(dist);
-		double[] predicted = DockBrain.predictPosition(
+		DockBrain.predictPosition(
 				targetPos.x, target.getEyePos().y, targetPos.z,
-				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead);
-		aimAt(bot, new Vec3d(predicted[0], predicted[1], predicted[2]));
+				target.getVelocity().x, target.getVelocity().y, target.getVelocity().z, lead, state.aimScratch);
+		aimAt(bot, new Vec3d(state.aimScratch[0], state.aimScratch[1], state.aimScratch[2]));
 
 		boolean targetBlocking = target.isBlocking();
 		boolean targetHoldingMace = target.getMainHandStack().isOf(Items.MACE);
