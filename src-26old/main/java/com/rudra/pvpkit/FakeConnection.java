@@ -16,11 +16,11 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 
 /**
- * A network connection that goes nowhere, for Dock the fake player.
+ * A network connection that goes nowhere, for Dok the fake player.
  *
  * <p>A {@code ServerPlayer} needs a {@code Connection} so the server can
  * register him in the player list (tab list, entity tracking, chunk
- * sending). Dock has no real client, so every packet the server tries to
+ * sending). Dok has no real client, so every packet the server tries to
  * send him is silently dropped here, and the connection always reports
  * itself as connected so the server never kicks him for disconnecting.
  * This is the same trick the Carpet mod uses for its fake players.</p>
@@ -42,8 +42,8 @@ public final class FakeConnection extends Connection {
 	 * no Netty channel: {@code channel} is null until a real client
 	 * connects (it is only set in {@code channelActive}). Calling the
 	 * vanilla method therefore throws a NullPointerException inside
-	 * {@code PlayerList.placeNewPlayer}, the join aborts before Dock is
-	 * added to the player list, and {@code /dock spawn} fails with Dock
+	 * {@code PlayerList.placeNewPlayer}, the join aborts before Dok is
+	 * added to the player list, and {@code /dock spawn} fails with Dok
 	 * never appearing. That was the v2.0.0 spawn bug on every version.
 	 * This override does exactly the same flow/protocol validation and
 	 * listener bookkeeping as vanilla, minus the channel write, and keeps
@@ -75,7 +75,7 @@ public final class FakeConnection extends Connection {
 	@Override
 	public void send(Packet<?> packet) {
 		// The server kicks a player whose keepalive goes unanswered
-		// (~30s). Dock has no client, so answer here: feed the
+		// (~30s). Dok has no client, so answer here: feed the
 		// keepalive straight back into the network handler, or the bot
 		// is disconnected shortly after /dock spawn.
 		if (packet instanceof ClientboundKeepAlivePacket keepAlive) {
@@ -114,7 +114,7 @@ public final class FakeConnection extends Connection {
 
 	@Override
 	public void disconnect(Component reason) {
-		// Dock never disconnects on his own.
+		// Dok never disconnects on his own.
 	}
 
 	@Override
