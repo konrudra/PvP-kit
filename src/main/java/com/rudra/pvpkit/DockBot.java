@@ -402,7 +402,6 @@ public final class DockBot {
 		if (isMain) {
 			shineDok(server, bot);
 		}
-		saveBots();
 		DockMod.LOGGER.info("[Dok] Spawned bot {} (main={})", name, isMain);
 		return bot;
 	}
@@ -585,7 +584,6 @@ public final class DockBot {
 			BOTS.remove(uuid);
 		}
 		SPAWN_QUEUE.clear();
-		saveBots();
 		return removed;
 	}
 
@@ -713,74 +711,12 @@ public final class DockBot {
 		}
 	}
 
-	// ---- Persistence -------------------------------------------------------------------
-
-	private static void saveBots() {
-		List<DockPersistence.BotRecord> records = new ArrayList<>();
-		for (BotState state : BOTS.values()) {
-			if (state == null || state.bot == null || !state.bot.isAlive()) {
-				continue;
-			}
-			Vec3d pos = state.bot.getPos();
-			String worldId = state.bot.getServerWorld().getRegistryKey().getValue().toString();
-			records.add(new DockPersistence.BotRecord(state.name, state.isMain, worldId,
-					pos.x, pos.y, pos.z));
-		}
-		DockPersistence.save(records);
-	}
-
-	/** Restore scheduling: set by DockMod on server start, drained in onServerTick. */
-	private static boolean restoreScheduled = false;
-	private static long restoreAtMs = 0;
-	private static int restoreAttempts = 0;
-
-	/** Schedule a delayed bot restore (server just started). */
-	public static void scheduleRestore(MinecraftServer server) {
-		restoreScheduled = true;
-		restoreAtMs = System.currentTimeMillis() + 5000;
-		restoreAttempts = 0;
-	}
-
-	private static void tryRestore(MinecraftServer server) {
-		restoreAttempts++;
-		ServerWorld world = server.getOverworld();
-		if (world == null) {
-			if (restoreAttempts < 5) {
-				restoreAtMs = System.currentTimeMillis() + 5000;
-				DockMod.LOGGER.info("[Dok] Restore waiting for the overworld (attempt {})", restoreAttempts);
-			} else {
-				restoreScheduled = false;
-				DockMod.LOGGER.warn("[Dok] Restore gave up: overworld never became ready");
-			}
-			return;
-		}
-		restoreScheduled = false;
-		String overworldId = world.getRegistryKey().getValue().toString();
-		List<DockPersistence.BotRecord> records = DockPersistence.load();
-		int restored = 0;
-		for (DockPersistence.BotRecord record : records) {
-			if (!overworldId.equals(record.world())) {
-				DockMod.LOGGER.warn("[Dok] Skipping restore of {}: world {} is not loaded",
-						record.name(), record.world());
-				continue;
-			}
-			if (livingNames().contains(record.name())) {
-				continue;
-			}
-			List<Property> skin = new ArrayList<>();
-			DockSkinPool.SkinEntry entry = DockSkinPool.randomPick(new java.util.Random(world.getRandom().nextLong()));
-			if (entry != null) {
-				skin.add(new Property("textures", entry.value(), entry.signature()));
-			}
-			ServerPlayerEntity bot = spawnBot(server, world,
-					new Vec3d(record.x(), record.y(), record.z()), 0.0f,
-					record.name(), record.main(), skin);
-			if (bot != null) {
-				restored++;
-			}
-		}
-		DockMod.LOGGER.info("[Dok] Restored {} bot(s) from the last session", restored);
-	}
+	// No bot persistence: bots are NEVER saved or restored.
+	// The old saveBots / scheduleRestore / tryRestore path was
+	// removed — it resurrected bots in every fresh world (the list
+	// lived in the global run dir, shared across worlds). Bots
+	// spawn ONLY on the user's command (/dock spawn, /dock npc,
+	// or right-clicking the spawn NPC).
 
 	// ---- Targeting -------------------------------------------------------------------------
 
@@ -923,7 +859,7 @@ public final class DockBot {
 
 	/**
 	 * Called every server tick (END_SERVER_TICK). Drains the staggered
-	 * spawn queue, restores bots after a restart, and drives every Dok bot:
+	 * spawn queue, drives every Dok bot:
 	 * target, strafe, sprint, weapon, bow, crossbow, mace smash, pearl,
 	 * heal, totem, potions, food, cobwebs, XP bottles.
 	 *
@@ -943,9 +879,6 @@ public final class DockBot {
 	 */
 	public static void onServerTick(MinecraftServer server) {
 		drainSpawnQueue(server);
-		if (restoreScheduled && System.currentTimeMillis() >= restoreAtMs) {
-			tryRestore(server);
-		}
 		if (BOTS.isEmpty()) {
 			return;
 		}
