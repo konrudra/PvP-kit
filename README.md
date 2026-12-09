@@ -118,8 +118,7 @@ moves into your offhand if it is free):
 - **Armour:** full netherite — Protection IV, Unbreaking III, Mending on
   all pieces, Respiration III on the helmet, Thorns III on the
   chestplate, Feather Falling IV on the boots
-- **Consumables:** 64 ender pearls, 64 golden apples, 1 enchanted golden
-  apple, 4 totems of undying, 64 wind charges, 64 steak, 64 arrows,
+- **Consumables:** 64 ender pearls, 64 enchanted golden apples, 4 totems of undying, 64 wind charges, 64 steak, 64 arrows,
   64 cobblestone, 16 cobwebs, 16 XP bottles, 1 water bucket,
   1 firework rocket (player only, for elytra flight), 16 end crystals,
   64 obsidian, 1 spawner (for crystal PvP practice)
@@ -182,6 +181,8 @@ immediately, no empty hands, no unequipped gear:**
   before the fight and refreshed before they run out. Your own
   potions are unchanged.
 - **No cobwebs:** he never places a cobweb
+- **No auto-spawn:** bots never appear on their own — not on server start, not in a fresh world. Bots spawn only when you tell them to: `/dock spawn`, `/dock npc`, or right-clicking the spawn NPC.
+- **Only bots act on their own:** Dok eats, uses items, places blocks and fights by himself — your character never does anything by itself. You click only when you click, eat only when you eat, and switch armour only when you switch it. (Your kit still restores itself when you die and refills in the arena, as before.)
 - **Targeting with revenge:** he remembers who hit him last and
   retargets when his target dies or gets out of range
 - **Shield block** between swings; **critical hits** on the way down

@@ -81,6 +81,9 @@ and 26.4** — pick the file that matches your game version.
   (instead of a generic "unexpected error"), and the reason is
   logged.
 
+- **No auto-spawn:** bots never appear on their own — not on server start, not in a fresh world. Bots spawn only when you tell them to: `/dock spawn`, `/dock npc`, or right-clicking the spawn NPC.
+- **Only bots act on their own:** Dok eats, uses items, places blocks and fights by himself — your character never does anything by itself. You click only when you click, eat only when you eat, and switch armour only when you switch it. (Your kit still restores itself when you die and refills in the arena, as before.)
+
 ## Commands
 
 - `/pvpkit` (also `/dockkit`) — full enchanted netherite PvP kit,
@@ -113,8 +116,7 @@ Full command list and source code: https://github.com/konrudra/PvP-kit
 Netherite sword (Sharpness V, Fire Aspect II), axe, mace (Density V,
 Wind Burst I), bow (Power V, Infinity, Flame), crossbow (Multishot,
 Quick Charge III), shield, elytra (player only), full netherite
-armour (Protection IV), 64 ender pearls, 64 golden apples, 1
-enchanted golden apple, 4 totems, 64 wind charges, 64 steak, 64
+armour (Protection IV), 64 ender pearls, 64 enchanted golden apples, 4 totems, 64 wind charges, 64 steak, 64
 arrows, 64 cobblestone, 16 cobwebs, 16 XP bottles, 1 water bucket,
 1 firework rocket (player only, for elytra flight), 16 end crystals,
 64 obsidian, 1 spawner (for crystal PvP practice), 9× Strength II,
